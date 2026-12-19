@@ -158,6 +158,11 @@
     btnMiniRestore: document.getElementById("btn-mini-restore"),
     btnMiniClose: document.getElementById("btn-mini-close"),
     osdBadge: document.getElementById("osd-badge"),
+    mobNavHome: document.getElementById("mob-nav-home"),
+    mobNavMusic: document.getElementById("mob-nav-music"),
+    mobNavSearch: document.getElementById("mob-nav-search"),
+    mobNavFav: document.getElementById("mob-nav-fav"),
+    mobNavHist: document.getElementById("mob-nav-hist"),
     settingsModal: document.getElementById("settings-modal"),
     btnSettingsClose: document.getElementById("btn-settings-close"),
     settingsBody: document.getElementById("settings-body"),
@@ -374,6 +379,20 @@
     el.musicGenreList.querySelectorAll("button").forEach((btn) => {
       btn.classList.toggle("active", state.activeMusicGenre === btn.dataset.genre);
     });
+
+    // 스마트폰 하단 고정 네비게이션 바 활성 상태 동기화
+    const searchOpen = !el.searchBar.classList.contains("hidden");
+    el.mobNavHome?.classList.toggle(
+      "active",
+      isFeed && !searchOpen && state.libraryMode === "NONE" && !state.searchQuery && state.activeTopic !== "MUSIC"
+    );
+    el.mobNavMusic?.classList.toggle(
+      "active",
+      isFeed && !searchOpen && state.libraryMode === "NONE" && !state.searchQuery && state.activeTopic === "MUSIC"
+    );
+    el.mobNavSearch?.classList.toggle("active", searchOpen || !!state.searchQuery);
+    el.mobNavFav?.classList.toggle("active", isFeed && state.libraryMode === "FAVORITES");
+    el.mobNavHist?.classList.toggle("active", isFeed && state.libraryMode === "HISTORY");
   }
 
   function createVideoCardEl(video) {
@@ -1233,6 +1252,37 @@
 
   el.nativeVideo.addEventListener("ended", playNextAuto);
   el.nativeAudio.addEventListener("ended", playNextAuto);
+
+  // 스마트폰 하단 고정 네비게이션 바 클릭 연결
+  el.mobNavHome?.addEventListener("click", () => {
+    el.searchBar.classList.add("hidden");
+    loadTopicFeed("TRENDING");
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  });
+  el.mobNavMusic?.addEventListener("click", () => {
+    el.searchBar.classList.add("hidden");
+    loadTopicFeed("MUSIC");
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  });
+  el.mobNavSearch?.addEventListener("click", () => {
+    if (!el.watchView.classList.contains("hidden")) {
+      minimizeVideo();
+    }
+    el.searchBar.classList.remove("hidden");
+    window.scrollTo({ top: 0, behavior: "smooth" });
+    el.searchInput.focus();
+    updateNavHighlights();
+  });
+  el.mobNavFav?.addEventListener("click", () => {
+    el.searchBar.classList.add("hidden");
+    openLibraryMode("FAVORITES");
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  });
+  el.mobNavHist?.addEventListener("click", () => {
+    el.searchBar.classList.add("hidden");
+    openLibraryMode("HISTORY");
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  });
 
   // 전역 키보드 단축키
   window.addEventListener("keydown", (e) => {
