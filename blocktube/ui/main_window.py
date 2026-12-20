@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 import subprocess
 import sys
 from concurrent.futures import ThreadPoolExecutor
@@ -217,16 +218,16 @@ class BlockTubeMainWindow(QMainWindow):
 
         self.root_layout.addWidget(self.top_bar)
 
-        # 2. 인라인 검색 바 (접힘 가능)
+        # 2. YouTube 스타일 상시 검색 바 (검색어 또는 유튜브 링크 붙여넣기 즉시 재생)
         self.search_bar = QFrame()
         self.search_bar.setObjectName("SubBar")
-        self.search_bar.setVisible(False)
+        self.search_bar.setVisible(True)
         sb_layout = QHBoxLayout(self.search_bar)
         sb_layout.setContentsMargins(12, 6, 12, 6)
         sb_layout.setSpacing(8)
 
         self.search_input = QLineEdit()
-        self.search_input.setPlaceholderText("유튜브 검색어를 입력하세요... (Enter로 검색, Esc로 닫기)")
+        self.search_input.setPlaceholderText("🔍 검색 또는 유튜브 링크 붙여넣기... (단축키: / 또는 Cmd+K)")
         self.search_input.returnPressed.connect(self._on_inline_search_submit)
         sb_layout.addWidget(self.search_input, 1)
 
@@ -235,9 +236,10 @@ class BlockTubeMainWindow(QMainWindow):
         search_go.clicked.connect(self._on_inline_search_submit)
         sb_layout.addWidget(search_go)
 
-        search_close = QPushButton("✕")
-        search_close.clicked.connect(lambda: self.search_bar.setVisible(False))
-        sb_layout.addWidget(search_close)
+        search_clear = QPushButton("✕")
+        search_clear.setToolTip("검색어 지우기")
+        search_clear.clicked.connect(lambda: (self.search_input.clear(), self.search_input.setFocus()))
+        sb_layout.addWidget(search_clear)
         self.root_layout.addWidget(self.search_bar)
 
         # 3. 음악 세부 장르 바 (음악 탭에서만 표시)
@@ -428,6 +430,12 @@ class BlockTubeMainWindow(QMainWindow):
         self.fav_video_btn.clicked.connect(self._toggle_current_favorite)
         title_row.addWidget(self.fav_video_btn)
 
+        self.share_video_btn = QPushButton("🔗 공유")
+        self.share_video_btn.setProperty("chip", True)
+        self.share_video_btn.setToolTip("유튜브 링크 복사")
+        self.share_video_btn.clicked.connect(self._copy_current_video_link)
+        title_row.addWidget(self.share_video_btn)
+
         self.back_feed_btn = QPushButton("← 피드로")
         self.back_feed_btn.setProperty("chip", True)
         self.back_feed_btn.clicked.connect(self.minimize_video)
@@ -525,6 +533,12 @@ class BlockTubeMainWindow(QMainWindow):
         key = event.key()
         is_watching = self.main_stack.currentIndex() == 1
 
+        if key == Qt.Key.Key_Slash:
+            self.search_bar.setVisible(True)
+            self.search_input.setFocus()
+            self.search_input.selectAll()
+            event.accept()
+            return
         if key == Qt.Key.Key_Space and (is_watching or self.selected_video is not None):
             self.player.toggle_play_pause()
             self.show_osd("▶ 재생" if self.player.is_playing() else "⏸ 일시정지")
@@ -691,14 +705,27 @@ class BlockTubeMainWindow(QMainWindow):
 
         self._executor.submit(task)
 
+    @staticmethod
+    def _extract_video_id(raw: str) -> Optional[str]:
+        s = raw.strip()
+        if re.fullmatch(r"[A-Za-z0-9_-]{11}", s):
+            return s
+        m = re.search(r"(?:youtu\.be/|[?&]v=|/(?:shorts|embed|live)/)([A-Za-z0-9_-]{11})", s)
+        return m.group(1) if m else None
+
     def search_videos(self, query: str) -> None:
         q = query.strip()
         if not q:
             return
+        # 유튜브 URL 또는 영상 ID 직접 붙여넣기 시 즉시 재생 (YouTube 동일)
+        direct_id = self._extract_video_id(q)
+        if direct_id:
+            self.open_video(YouTubeVideoItem(video_id=direct_id, title=f"YouTube 영상 ({direct_id})"))
+            return
+
         self.library_mode = LibraryViewMode.NONE
         self.search_query = q
         self._feed_more_step = 0
-        self.search_bar.setVisible(False)
 
         if self.main_stack.currentIndex() == 1:
             self.minimize_video()
@@ -1283,6 +1310,13 @@ class BlockTubeMainWindow(QMainWindow):
     def _on_volume_changed(self, value: int) -> None:
         self.settings.volume = value
         self.settings_store.save()
+
+    def _copy_current_video_link(self) -> None:
+        if not self.selected_video:
+            return
+        url = self.selected_video.watch_url
+        QApplication.clipboard().setText(url)
+        self.show_osd("🔗 유튜브 링크 복사 완료")
 
     def _toggle_current_favorite(self) -> None:
         if not self.selected_video:

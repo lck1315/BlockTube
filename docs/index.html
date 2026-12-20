@@ -3,9 +3,9 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <title>BlockTube — Minimal YouTube Web</title>
-  <meta name="theme-color" content="#121212" />
-  <meta name="description" content="Teenage Engineering / Braun 감성의 미니멀 YouTube 웹 클라이언트" />
+  <title>BlockTube — YouTube 스타일 무광고 웹</title>
+  <meta name="theme-color" content="#0f0f0f" />
+  <meta name="description" content="YouTube와 동일한 UI/UX로 즐기는 미니멀 BlockTube 웹 클라이언트" />
   <link rel="manifest" href="./manifest.json" />
   <link rel="icon" type="image/png" href="./icon.png" />
   <link rel="apple-touch-icon" href="./icon.png" />
@@ -13,122 +13,171 @@
 </head>
 <body data-accent="SIGNAL_ORANGE" data-font="NORMAL">
   <div id="app">
-    <!-- 1. 상단 주제 피드 바 -->
-    <header id="top-bar" class="top-bar">
-      <div class="brand" id="brand-home" title="홈(인기)으로 이동">
-        <span class="brand-dot"></span>
-        <span class="brand-title">BLOCKTUBE</span>
-        <span class="brand-tag">WEB</span>
+    <!-- 1. YouTube 동일 상단 헤더 (좌: ☰ + 로고 / 중: 상시 검색창 + 연관검색어 / 우: 도구) -->
+    <header id="yt-header" class="yt-header">
+      <div class="header-left">
+        <button id="btn-sidebar-toggle" class="icon-circle-btn" title="사이드바 열기/접기" aria-label="메뉴">☰</button>
+        <div class="brand" id="brand-home" title="BlockTube 홈">
+          <span class="yt-logo-badge">▶</span>
+          <span class="brand-title">BlockTube</span>
+          <span class="brand-region">KR</span>
+        </div>
       </div>
 
-      <nav id="topic-nav" class="topic-nav" aria-label="주제 채널"></nav>
+      <div class="header-center">
+        <form id="search-form" class="yt-search-form" autocomplete="off">
+          <div class="yt-search-input-wrap">
+            <input
+              id="search-input"
+              type="text"
+              placeholder="검색 또는 유튜브 링크 붙여넣기"
+              aria-label="검색"
+            />
+            <button type="button" id="btn-search-clear" class="search-clear-btn hidden" title="지우기">✕</button>
+          </div>
+          <button type="submit" class="yt-search-submit" title="검색">🔍</button>
+        </form>
+        <div id="search-suggestions" class="search-suggestions hidden"></div>
+      </div>
 
-      <div class="top-actions">
+      <div class="header-right">
         <span id="sleep-badge" class="sleep-badge hidden"></span>
-        <button id="btn-favorites" class="pill-btn" title="즐겨찾기">⭐ 즐겨찾기</button>
-        <button id="btn-history" class="pill-btn" title="최근 시청 기록">🕒 기록</button>
-        <button id="btn-search-toggle" class="chip-btn" title="검색 (Cmd/Ctrl+K)">🔍 검색</button>
-        <button id="btn-refresh" class="chip-btn" title="새로고침">↻</button>
-        <button id="btn-settings" class="chip-btn" title="설정">⚙ 설정</button>
+        <button id="btn-refresh" class="icon-circle-btn" title="새로고침">↻</button>
+        <button id="btn-settings" class="icon-circle-btn" title="설정">⚙</button>
       </div>
     </header>
 
-    <!-- 2. 인라인 검색 바 -->
-    <div id="search-bar" class="sub-bar hidden">
-      <form id="search-form" class="search-form">
-        <input
-          id="search-input"
-          type="text"
-          placeholder="검색어 또는 유튜브 URL / 영상 ID를 입력하세요... (Enter)"
-          autocomplete="off"
-        />
-        <button type="submit" class="accent-btn">검색</button>
-        <button type="button" id="btn-search-close" class="chip-btn">✕</button>
-      </form>
-    </div>
-
-    <!-- 3. 음악 세부 장르 바 -->
-    <div id="music-bar" class="sub-bar hidden">
-      <div id="music-genre-list" class="genre-list"></div>
-    </div>
-
-    <!-- 4. 검색 / 보관함 상태 배너 -->
-    <div id="context-bar" class="sub-bar context-bar hidden">
-      <span id="context-label" class="accent-text"></span>
-      <button id="btn-context-back" class="chip-btn">인기로 돌아가기</button>
-    </div>
-
-    <!-- 5. 메인 콘텐츠 영역 -->
-    <main id="main-content" class="main-content">
-      <!-- 화면 A: 피드 그리드 -->
-      <section id="feed-view" class="feed-view">
-        <div id="feed-status" class="feed-status hidden"></div>
-        <div id="feed-grid" class="feed-grid"></div>
-        <div class="load-more-wrap">
-          <button id="btn-load-more" class="chip-btn load-more-btn hidden">영상 더 불러오기</button>
-        </div>
-      </section>
-
-      <!-- 화면 B: 영상 시청 화면 -->
-      <section id="watch-view" class="watch-view hidden">
-        <div class="watch-left">
-          <div class="player-shell">
-            <div id="player-stage" class="player-stage">
-              <iframe
-                id="yt-iframe"
-                class="player-iframe"
-                allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; fullscreen"
-                allowfullscreen
-                referrerpolicy="strict-origin-when-cross-origin"
-              ></iframe>
-              <video id="native-video" class="player-video hidden" controls playsinline></video>
-              <div id="audio-only-stage" class="audio-only-stage hidden">
-                <img id="audio-album-art" class="audio-album-art" alt="앨범 아트" />
-                <div class="audio-badge">🎧 오디오 전용 모드 (데이터 절약 중)</div>
-                <audio id="native-audio" class="native-audio" controls></audio>
-              </div>
-              <div id="player-loading" class="player-loading hidden">스트림 불러오는 중...</div>
-            </div>
-
-            <div class="player-toolbar">
-              <div class="toolbar-left">
-                <button id="btn-mode-toggle" class="chip-btn" title="무광고 스트림 / YouTube 임베드 전환">🎬 임베드 모드</button>
-                <button id="btn-audio-only" class="chip-btn" title="오디오 전용 모드">🎧 오디오 전용</button>
-                <button id="btn-repeat" class="chip-btn" title="1곡/영상 반복">🔁 반복</button>
-                <button id="btn-speed" class="chip-btn" title="재생 속도 순환">1.0x</button>
-              </div>
-              <div class="toolbar-right">
-                <button id="btn-minimize" class="chip-btn">▼ 미니 플레이어</button>
-                <button id="btn-back-feed" class="chip-btn">← 피드로</button>
-              </div>
-            </div>
-          </div>
-
-          <!-- 영상 상세 정보 -->
-          <div class="flat-panel video-info-panel">
-            <div class="video-title-row">
-              <h1 id="watch-title" class="watch-title"></h1>
-              <button id="btn-toggle-fav" class="chip-btn">☆ 즐겨찾기</button>
-            </div>
-            <div class="video-meta-row">
-              <span id="watch-channel" class="accent-text"></span>
-              <span id="watch-meta" class="secondary-text"></span>
-              <button id="btn-toggle-desc" class="chip-btn">설명 펼치기 ▼</button>
-            </div>
-            <pre id="watch-desc" class="watch-desc hidden"></pre>
-          </div>
+    <!-- 2. 메인 바디 (좌측 YouTube 사이드바 + 우측 콘텐츠) -->
+    <div class="yt-shell">
+      <aside id="yt-sidebar" class="yt-sidebar" aria-label="사이드바 탐색">
+        <div class="sidebar-group">
+          <button class="sidebar-item active" data-side="TRENDING">
+            <span class="side-icon">🏠</span><span class="side-label">홈</span>
+          </button>
+          <button class="sidebar-item" data-side="MUSIC">
+            <span class="side-icon">🎵</span><span class="side-label">음악</span>
+          </button>
         </div>
 
-        <!-- 우측: 관련 영상 -->
-        <aside class="watch-right flat-panel">
-          <div class="related-header">다음 / 관련 영상</div>
-          <div id="related-list" class="related-list"></div>
-          <button id="btn-more-related" class="chip-btn full-width">관련 영상 더 보기</button>
-        </aside>
-      </section>
-    </main>
+        <div class="sidebar-divider"></div>
 
-    <!-- 6. 미니 플레이어 바 -->
+        <div class="sidebar-group">
+          <div class="sidebar-heading">내 페이지</div>
+          <button class="sidebar-item" id="side-favorites" data-side="FAVORITES">
+            <span class="side-icon">⭐</span><span class="side-label">즐겨찾기</span>
+          </button>
+          <button class="sidebar-item" id="side-history" data-side="HISTORY">
+            <span class="side-icon">🕒</span><span class="side-label">시청 기록</span>
+          </button>
+        </div>
+
+        <div class="sidebar-divider"></div>
+
+        <div class="sidebar-group">
+          <div class="sidebar-heading">탐색</div>
+          <button class="sidebar-item" data-side="POLITICS"><span class="side-icon">🏛</span><span class="side-label">정치</span></button>
+          <button class="sidebar-item" data-side="ECONOMY"><span class="side-icon">📈</span><span class="side-label">경제</span></button>
+          <button class="sidebar-item" data-side="SCIENCE"><span class="side-icon">🔭</span><span class="side-label">과학</span></button>
+          <button class="sidebar-item" data-side="TECH"><span class="side-icon">💻</span><span class="side-label">테크</span></button>
+          <button class="sidebar-item" data-side="GAMING"><span class="side-icon">🎮</span><span class="side-label">게임</span></button>
+          <button class="sidebar-item" data-side="DOCUMENTARY"><span class="side-icon">🎬</span><span class="side-label">다큐</span></button>
+        </div>
+      </aside>
+
+      <div class="yt-main-column">
+        <!-- 2-1. YouTube 상단 카테고리 칩 바 -->
+        <div id="chip-bar-wrap" class="chip-bar-wrap">
+          <nav id="topic-nav" class="topic-nav" aria-label="카테고리"></nav>
+        </div>
+
+        <!-- 2-2. 음악 세부 장르 바 -->
+        <div id="music-bar" class="sub-bar hidden">
+          <div id="music-genre-list" class="genre-list"></div>
+        </div>
+
+        <!-- 2-3. 검색 / 보관함 상태 배너 -->
+        <div id="context-bar" class="sub-bar context-bar hidden">
+          <span id="context-label" class="accent-text"></span>
+          <button id="btn-context-back" class="chip-btn">홈으로 돌아가기</button>
+        </div>
+
+        <!-- 3. 메인 콘텐츠 영역 -->
+        <main id="main-content" class="main-content">
+          <!-- 화면 A: YouTube 홈 피드 그리드 -->
+          <section id="feed-view" class="feed-view">
+            <div id="feed-status" class="feed-status hidden"></div>
+            <div id="feed-grid" class="feed-grid"></div>
+            <div class="load-more-wrap">
+              <button id="btn-load-more" class="chip-btn load-more-btn hidden">영상 더 불러오기</button>
+            </div>
+          </section>
+
+          <!-- 화면 B: YouTube 시청 화면 -->
+          <section id="watch-view" class="watch-view hidden">
+            <div class="watch-left">
+              <div class="player-shell">
+                <div id="player-stage" class="player-stage">
+                  <iframe
+                    id="yt-iframe"
+                    class="player-iframe"
+                    allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; fullscreen"
+                    allowfullscreen
+                    referrerpolicy="strict-origin-when-cross-origin"
+                  ></iframe>
+                  <video id="native-video" class="player-video hidden" controls playsinline></video>
+                  <div id="audio-only-stage" class="audio-only-stage hidden">
+                    <img id="audio-album-art" class="audio-album-art" alt="앨범 아트" />
+                    <div class="audio-badge">🎧 오디오 전용 모드 (데이터 절약 중)</div>
+                    <audio id="native-audio" class="native-audio" controls></audio>
+                  </div>
+                  <div id="player-loading" class="player-loading hidden">스트림 불러오는 중...</div>
+                </div>
+              </div>
+
+              <!-- YouTube 스타일 영상 제목 + 채널/액션 바 + 설명 박스 -->
+              <div class="yt-watch-meta">
+                <h1 id="watch-title" class="watch-title"></h1>
+
+                <div class="yt-action-bar">
+                  <div class="yt-channel-block" id="watch-channel-block" title="이 채널 영상 검색">
+                    <div id="watch-channel-avatar" class="channel-avatar large">▶</div>
+                    <div class="yt-channel-texts">
+                      <div id="watch-channel" class="watch-channel-name"></div>
+                      <div class="watch-channel-sub">채널 영상 보기</div>
+                    </div>
+                  </div>
+
+                  <div class="yt-action-pills">
+                    <button id="btn-toggle-fav" class="yt-pill-action">☆ 즐겨찾기</button>
+                    <button id="btn-mode-toggle" class="yt-pill-action" title="무광고 스트림 / 임베드 전환">🎬 임베드</button>
+                    <button id="btn-audio-only" class="yt-pill-action" title="오디오 전용 모드">🎧 오디오</button>
+                    <button id="btn-repeat" class="yt-pill-action" title="1곡/영상 반복">🔁 반복</button>
+                    <button id="btn-speed" class="yt-pill-action" title="재생 속도">1.0x</button>
+                    <button id="btn-copy-link" class="yt-pill-action" title="영상 링크 복사">🔗 공유</button>
+                    <button id="btn-minimize" class="yt-pill-action">▼ 미니</button>
+                  </div>
+                </div>
+
+                <div id="watch-desc-box" class="yt-desc-box" title="클릭해서 설명 펼치기/접기">
+                  <div id="watch-meta" class="watch-meta-line"></div>
+                  <pre id="watch-desc" class="watch-desc collapsed"></pre>
+                  <div id="btn-toggle-desc" class="desc-more-label">...더보기</div>
+                </div>
+              </div>
+            </div>
+
+            <!-- 우측: YouTube 다음/관련 동영상 -->
+            <aside class="watch-right">
+              <div class="related-header">다음 동영상</div>
+              <div id="related-list" class="related-list"></div>
+              <button id="btn-more-related" class="chip-btn full-width">관련 영상 더 보기</button>
+            </aside>
+          </section>
+        </main>
+      </div>
+    </div>
+
+    <!-- 4. 미니 플레이어 바 -->
     <div id="mini-bar" class="mini-bar hidden">
       <img id="mini-thumb" class="mini-thumb" alt="" />
       <div class="mini-info">
@@ -141,41 +190,35 @@
       </div>
     </div>
 
-    <!-- 6-2. 스마트폰 전용 하단 고정 네비게이션 바 -->
+    <!-- 5. 스마트폰 전용 하단 고정 네비게이션 바 -->
     <nav id="mobile-bottom-nav" class="mobile-bottom-nav" aria-label="모바일 하단 메뉴">
       <button id="mob-nav-home" class="mob-nav-btn active" data-mob="home">
-        <span class="mob-nav-icon">🏠</span>
-        <span class="mob-nav-label">홈</span>
+        <span class="mob-nav-icon">🏠</span><span class="mob-nav-label">홈</span>
       </button>
       <button id="mob-nav-music" class="mob-nav-btn" data-mob="music">
-        <span class="mob-nav-icon">🎵</span>
-        <span class="mob-nav-label">음악</span>
+        <span class="mob-nav-icon">🎵</span><span class="mob-nav-label">음악</span>
       </button>
       <button id="mob-nav-search" class="mob-nav-btn" data-mob="search">
-        <span class="mob-nav-icon">🔍</span>
-        <span class="mob-nav-label">검색</span>
+        <span class="mob-nav-icon">🔍</span><span class="mob-nav-label">검색</span>
       </button>
       <button id="mob-nav-fav" class="mob-nav-btn" data-mob="fav">
-        <span class="mob-nav-icon">⭐</span>
-        <span class="mob-nav-label">즐겨찾기</span>
+        <span class="mob-nav-icon">⭐</span><span class="mob-nav-label">즐겨찾기</span>
       </button>
       <button id="mob-nav-hist" class="mob-nav-btn" data-mob="hist">
-        <span class="mob-nav-icon">🕒</span>
-        <span class="mob-nav-label">기록</span>
+        <span class="mob-nav-icon">🕒</span><span class="mob-nav-label">기록</span>
       </button>
     </nav>
 
-    <!-- 7. OSD 토스트 배지 -->
+    <!-- 6. OSD 토스트 배지 -->
     <div id="osd-badge" class="osd-badge hidden"></div>
 
-    <!-- 8. 4개 탭 설정 모달 -->
+    <!-- 7. 4개 탭 설정 모달 -->
     <div id="settings-modal" class="modal-backdrop hidden">
       <div class="modal-dialog flat-panel" role="dialog" aria-modal="true">
         <div class="modal-header">
           <div class="brand">
-            <span class="brand-dot"></span>
-            <span class="brand-title">BLOCKTUBE // 설정</span>
-            <span class="status-badge">WEB EDITION</span>
+            <span class="yt-logo-badge">▶</span>
+            <span class="brand-title">BlockTube 설정</span>
           </div>
           <button id="btn-settings-close" class="chip-btn">닫기 [Esc]</button>
         </div>
