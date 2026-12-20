@@ -1,4 +1,4 @@
-"""Teenage Engineering / Braun 감성의 BlockTube macOS 앱 아이콘(.icns) 생성기."""
+"""Teenage Engineering / Braun 감성의 순수 2D 플랫 BlockTube macOS 앱 아이콘(.icns) 생성기."""
 from __future__ import annotations
 
 import subprocess
@@ -7,11 +7,9 @@ from pathlib import Path
 
 from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import (
-    QBrush,
     QColor,
     QGuiApplication,
     QImage,
-    QLinearGradient,
     QPainter,
     QPainterPath,
     QPen,
@@ -29,46 +27,62 @@ def render_icon(size: int) -> QImage:
     s = float(size)
     margin = s * 0.08
     rect = QRectF(margin, margin, s - 2 * margin, s - 2 * margin)
-    radius = s * 0.22
+    radius = s * 0.18
 
-    # 1. 딥 차콜 스퀘어클 배경 + 은은한 상단 그라데이션
+    # 1. 순수 2D 플랫 딥 차콜 배경 (그라데이션 없음)
     bg_path = QPainterPath()
     bg_path.addRoundedRect(rect, radius, radius)
+    p.fillPath(bg_path, QColor("#121212"))
 
-    grad = QLinearGradient(0, margin, 0, s - margin)
-    grad.setColorAt(0.0, QColor("#242424"))
-    grad.setColorAt(1.0, QColor("#121212"))
-    p.fillPath(bg_path, QBrush(grad))
-
-    # 2. 정밀한 외곽 테두리
-    p.setPen(QPen(QColor("#383838"), max(1.0, s * 0.015)))
+    # 2. 선명한 2D 플랫 보더
+    stroke_w = max(1.5, s * 0.022)
+    p.setPen(QPen(QColor("#333333"), stroke_w))
     p.drawPath(bg_path)
 
-    # 3. 중앙 시그널 오렌지 2D 플랫 플레이 블록
-    inner_w = s * 0.50
-    inner_h = s * 0.36
-    inner_rect = QRectF((s - inner_w) / 2, (s - inner_h) / 2, inner_w, inner_h)
-    inner_path = QPainterPath()
-    inner_path.addRoundedRect(inner_rect, s * 0.08, s * 0.08)
-    p.fillPath(inner_path, QColor("#FF5A1F"))
+    # 3. 2D 플랫 그리드/인셋 프레임 (Braun / TE 스타일)
+    inset = s * 0.16
+    inner_frame = QRectF(inset, inset, s - 2 * inset, s - 2 * inset)
+    frame_path = QPainterPath()
+    frame_path.addRoundedRect(inner_frame, s * 0.10, s * 0.10)
+    p.fillPath(frame_path, QColor("#1E1E1E"))
+    p.setPen(QPen(QColor("#2E2E2E"), max(1.0, s * 0.012)))
+    p.drawPath(frame_path)
 
-    # 4. 깔끔한 화이트 플레이 삼각형
-    cx = s * 0.515
-    cy = s * 0.50
-    tri_r = s * 0.105
+    # 4. 중앙 시그널 오렌지 2D 플랫 플레이 블록 (그림자/그라데이션 없는 솔리드)
+    block_w = s * 0.44
+    block_h = s * 0.30
+    block_rect = QRectF((s - block_w) / 2, (s - block_h) / 2 - s * 0.015, block_w, block_h)
+    block_path = QPainterPath()
+    block_path.addRoundedRect(block_rect, s * 0.055, s * 0.055)
+    p.fillPath(block_path, QColor("#FF5A1F"))
+
+    # 5. 중앙 2D 플랫 화이트 플레이 심볼 (날카롭고 기하학적인 삼각형)
+    cx = s * 0.512
+    cy = block_rect.center().y()
+    tri_r = s * 0.088
     triangle = QPolygonF([
-        QPointF(cx - tri_r * 0.72, cy - tri_r * 0.85),
-        QPointF(cx - tri_r * 0.72, cy + tri_r * 0.85),
-        QPointF(cx + tri_r * 0.95, cy),
+        QPointF(cx - tri_r * 0.72, cy - tri_r * 0.88),
+        QPointF(cx - tri_r * 0.72, cy + tri_r * 0.88),
+        QPointF(cx + tri_r * 0.96, cy),
     ])
     p.setPen(Qt.PenStyle.NoPen)
-    p.setBrush(QColor("#F5F5F5"))
+    p.setBrush(QColor("#F2F2F2"))
     p.drawPolygon(triangle)
 
-    # 5. 좌상단 Teenage Engineering 스타일 상태 도트
-    dot_r = s * 0.032
+    # 6. 하단 2D 플랫 타임라인 바 디테일
+    bar_w = block_w
+    bar_h = max(2.0, s * 0.024)
+    bar_x = (s - bar_w) / 2
+    bar_y = block_rect.bottom() + s * 0.055
+    p.setBrush(QColor("#333333"))
+    p.drawRoundedRect(QRectF(bar_x, bar_y, bar_w, bar_h), bar_h / 2, bar_h / 2)
+    p.setBrush(QColor("#FF5A1F"))
+    p.drawRoundedRect(QRectF(bar_x, bar_y, bar_w * 0.42, bar_h), bar_h / 2, bar_h / 2)
+
+    # 7. 좌상단 2D 플랫 상태 도트
+    dot_r = max(2.0, s * 0.026)
     p.setBrush(QColor("#30D158"))
-    p.drawEllipse(QPointF(margin + s * 0.13, margin + s * 0.13), dot_r, dot_r)
+    p.drawEllipse(QPointF(inset + s * 0.055, inset + s * 0.055), dot_r, dot_r)
 
     p.end()
     return img
