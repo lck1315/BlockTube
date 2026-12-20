@@ -61,6 +61,7 @@
     defaultRate: 1.0,
     preferNativeStream: true,
     audioOnly: false,
+    audioLanguage: "KOREAN", // KOREAN | ORIGINAL | ENGLISH
     backgroundPlay: true,
     customBackendUrl: "",
   };
@@ -149,6 +150,7 @@
     nativeAudio: document.getElementById("native-audio"),
     playerLoading: document.getElementById("player-loading"),
     btnAudioOnly: document.getElementById("btn-audio-only"),
+    btnAudioLang: document.getElementById("btn-audio-lang"),
     btnRepeat: document.getElementById("btn-repeat"),
     btnSpeed: document.getElementById("btn-speed"),
     btnModeToggle: document.getElementById("btn-mode-toggle"),
@@ -386,6 +388,94 @@
     }
   }
 
+  const AUDIO_LANG_NAMES = {
+    ko: "한국어",
+    en: "영어",
+    ja: "일본어",
+    zh: "중국어",
+    es: "스페인어",
+    fr: "프랑스어",
+    de: "독일어",
+  };
+
+  function parseAudioTrackMeta(rawUrl) {
+    let lang = "";
+    let isOriginal = false;
+    let isDubbed = false;
+    try {
+      const u = new URL(rawUrl, "https://youtube.com");
+      const xtags = u.searchParams.get("xtags") || "";
+      if (xtags) {
+        const langMatch = xtags.match(/lang=([a-zA-Z0-9-]+)/);
+        if (langMatch) lang = langMatch[1].toLowerCase();
+        isOriginal = xtags.includes("acont=original");
+        isDubbed = xtags.includes("acont=dubbed");
+      } else {
+        // xtags가 없는 단일 오디오 영상은 원어로 취급
+        isOriginal = true;
+      }
+    } catch {
+      isOriginal = true;
+    }
+
+    const shortLang = lang.split("-")[0];
+    const disp = AUDIO_LANG_NAMES[shortLang] || (shortLang ? shortLang.toUpperCase() : "원어");
+    let label = disp;
+    if (isOriginal) label = shortLang ? `원어(${disp})` : "원어";
+    else if (isDubbed) label = `${disp}(더빙)`;
+    return { lang, shortLang, isOriginal, isDubbed, label };
+  }
+
+  function pickPreferredAudioTrack(aacAudios, base) {
+    if (!aacAudios.length) return { chosen: null, tracks: [] };
+
+    // 같은 언어/타입 중 가장 고음질(bitrate) 트랙 1개씩만 남김
+    const byKey = new Map();
+    for (const f of aacAudios) {
+      const meta = parseAudioTrackMeta(f.url);
+      const key = `${meta.shortLang}|${meta.isOriginal ? "orig" : meta.isDubbed ? "dub" : "std"}`;
+      const br = parseInt(f.bitrate || "0", 10);
+      const prev = byKey.get(key);
+      if (!prev || br > prev.bitrate) {
+        byKey.set(key, {
+          ...meta,
+          bitrate: br,
+          url: toProxiedStreamUrl(f.url, base),
+        });
+      }
+    }
+
+    const tracks = Array.from(byKey.values()).filter((t) => t.url);
+    const mode = state.settings.audioLanguage || "KOREAN";
+
+    const scoreTrack = (t) => {
+      if (mode === "KOREAN") {
+        // 1순위: 한국어(원어든 더빙이든), 2순위: 원어, 3순위: 영어, 나머지 더빙은 최하위
+        if (t.shortLang === "ko" && t.isOriginal) return 100;
+        if (t.shortLang === "ko") return 95;
+        if (t.isOriginal) return 80;
+        if (!t.isDubbed && t.shortLang === "en") return 60;
+        if (t.shortLang === "en") return 50;
+        return 10;
+      }
+      if (mode === "ENGLISH") {
+        if (t.shortLang === "en" && t.isOriginal) return 100;
+        if (t.shortLang === "en") return 95;
+        if (t.isOriginal) return 80;
+        if (t.shortLang === "ko") return 60;
+        return 10;
+      }
+      // ORIGINAL (원어 우선)
+      if (t.isOriginal) return 100;
+      if (!t.isDubbed && t.shortLang === "ko") return 80;
+      if (t.shortLang === "ko") return 70;
+      return 10;
+    };
+
+    tracks.sort((a, b) => scoreTrack(b) - scoreTrack(a) || b.bitrate - a.bitrate);
+    return { chosen: tracks[0] || null, tracks };
+  }
+
   async function apiFetchServerlessInvidiousStream(videoId) {
     for (const base of state.invidiousApis) {
       const ctrl = new AbortController();
@@ -420,19 +510,19 @@
           .filter((f) => f.height > 0 && f.height <= 720)
           .sort((a, b) => b.height - a.height);
 
-        // 3) AAC M4A 오디오 (iOS Safari & Chrome 100% 호환)
+        // 3) AAC M4A 오디오 — xtags 언어 분석으로 한국어/원어 최우선 선택 (외국어 더빙 방지!)
         const aacAudios = adaptive
           .filter((f) => String(f.type || "").includes("audio/mp4") && f.url)
           .sort((a, b) => parseInt(b.bitrate || "0", 10) - parseInt(a.bitrate || "0", 10));
 
         const chosenMuxed = muxedMp4[0] || null;
         const chosenVideo = avcVideos[0] || null;
-        const chosenAudio = aacAudios[0] || null;
+        const { chosen: chosenAudio, tracks: audioTracks } = pickPreferredAudioTrack(aacAudios, base);
 
         const muxedUrl = chosenMuxed
           ? toProxiedStreamUrl(chosenMuxed.url, base)
           : (chosenVideo ? toProxiedStreamUrl(chosenVideo.url, base) : null);
-        const audioUrl = chosenAudio ? toProxiedStreamUrl(chosenAudio.url, base) : null;
+        const audioUrl = chosenAudio ? chosenAudio.url : null;
 
         if (!muxedUrl && !audioUrl) continue;
 
@@ -459,6 +549,8 @@
           isMuxed: Boolean(chosenMuxed),
           muxedUrl,
           audioUrl,
+          audioTracks,
+          selectedAudioLabel: chosenAudio?.label || "원어",
           qualityLabel: chosenMuxed
             ? `${chosenMuxed.resolution || "MP4"}`
             : `${chosenVideo?.height || 720}p · H.264`,
@@ -958,6 +1050,8 @@
   function updatePlayerControlsUI() {
     el.btnAudioOnly.textContent = state.audioOnly ? "🎧 오디오" : "🎬 영상";
     el.btnAudioOnly.classList.toggle("active", state.audioOnly);
+    const audioLabel = state.selectedVideo?._detail?.selectedAudioLabel || "한국어";
+    if (el.btnAudioLang) el.btnAudioLang.textContent = `음성: ${audioLabel}`;
     el.btnRepeat.textContent = state.repeatOne ? "🔁 반복" : "반복";
     el.btnRepeat.classList.toggle("active", state.repeatOne);
     el.btnSpeed.textContent = `${state.playbackRate}x`;
@@ -1119,7 +1213,8 @@
 
         const ok = activateNativePlayer(state.selectedVideo._detail, video);
         if (ok) {
-          showOsd(`🛡 무광고 재생 (${backendStream.qualityLabel || "720p"})`);
+          updatePlayerControlsUI();
+          showOsd(`🛡 무광고 (${backendStream.qualityLabel || "720p"} · ${backendStream.selectedAudioLabel || "한국어"})`);
           return;
         }
       }
@@ -1267,12 +1362,21 @@
         <div class="setting-box"><div class="setting-row"><div><div class="setting-title">🎧 오디오 전용 모드</div><div class="setting-sub">동영상 없이 소리만 스트리밍 (백엔드/스트림 지원 시)</div></div><button id="st-audio" class="topic-pill ${state.settings.audioOnly ? "active" : ""}">${state.settings.audioOnly ? "ON" : "OFF"}</button></div></div>
         <div class="setting-box"><div class="setting-row"><div><div class="setting-title">🛡 무광고 직접 스트림 우선</div><div class="setting-sub">안드로이드 방식 순수 스트림을 최우선 사용</div></div><button id="st-native" class="topic-pill ${state.settings.preferNativeStream ? "active" : ""}">${state.settings.preferNativeStream ? "ON" : "OFF"}</button></div></div>
         <div class="setting-box"><div class="setting-row"><div><div class="setting-title">미니 플레이어 유지</div><div class="setting-sub">피드 복귀 시 하단 미니 플레이어 유지</div></div><button id="st-bg" class="topic-pill ${state.settings.backgroundPlay ? "active" : ""}">${state.settings.backgroundPlay ? "ON" : "OFF"}</button></div></div>
+        <div class="setting-box"><div class="setting-title">기본 음성 언어</div><div class="chip-group" id="st-alang"></div></div>
         <div class="setting-box"><div class="setting-title">글자 크기</div><div class="chip-group" id="st-font"></div></div>
         <div class="setting-box"><div class="setting-title">기본 재생 속도</div><div class="chip-group" id="st-rate"></div></div>
       `;
       document.getElementById("st-audio").onclick = () => { state.settings.audioOnly = !state.settings.audioOnly; state.audioOnly = state.settings.audioOnly; saveSettings(); renderSettingsTab(); };
       document.getElementById("st-native").onclick = () => { state.settings.preferNativeStream = !state.settings.preferNativeStream; state.useNativeStream = state.settings.preferNativeStream; saveSettings(); renderSettingsTab(); };
       document.getElementById("st-bg").onclick = () => { state.settings.backgroundPlay = !state.settings.backgroundPlay; saveSettings(); renderSettingsTab(); };
+      const alg = document.getElementById("st-alang");
+      [["KOREAN", "한국어 우선"], ["ORIGINAL", "원어 (기본)"], ["ENGLISH", "영어 우선"]].forEach(([v, l]) => {
+        const b = document.createElement("button");
+        b.className = `flat-chip-btn ${(state.settings.audioLanguage || "KOREAN") === v ? "active" : ""}`;
+        b.textContent = l;
+        b.onclick = () => { state.settings.audioLanguage = v; saveSettings(); renderSettingsTab(); };
+        alg.appendChild(b);
+      });
       const fg = document.getElementById("st-font");
       [["NORMAL", "보통"], ["LARGE", "크게"], ["XLARGE", "아주 크게"]].forEach(([v, l]) => {
         const b = document.createElement("button");
@@ -1479,6 +1583,37 @@
     } else {
       activateEmbedPlayer(state.selectedVideo.videoId);
       showOsd("🎬 영상 + 오디오 모드");
+    }
+  });
+
+  el.btnAudioLang?.addEventListener("click", () => {
+    const detail = state.selectedVideo?._detail;
+    const tracks = detail?.audioTracks || [];
+    if (tracks.length > 1) {
+      const curIdx = Math.max(0, tracks.findIndex((t) => t.url === detail.audioUrl));
+      const nxt = tracks[(curIdx + 1) % tracks.length];
+      const curTime = el.nativeVideo.currentTime || el.nativeAudio.currentTime || 0;
+      detail.audioUrl = nxt.url;
+      detail.selectedAudioLabel = nxt.label;
+      if (state.audioOnly) {
+        el.nativeAudio.src = nxt.url;
+        el.nativeAudio.currentTime = curTime;
+        el.nativeAudio.play().catch(() => {});
+      } else {
+        el.nativeAudio.src = nxt.url;
+        el.nativeAudio.currentTime = curTime;
+        if (!el.nativeVideo.paused) el.nativeAudio.play().catch(() => {});
+      }
+      updatePlayerControlsUI();
+      showOsd(`음성: ${nxt.label}`);
+    } else {
+      const modes = ["KOREAN", "ORIGINAL", "ENGLISH"];
+      const labels = { KOREAN: "한국어 우선", ORIGINAL: "원어(기본)", ENGLISH: "영어 우선" };
+      const cur = state.settings.audioLanguage || "KOREAN";
+      const nxt = modes[(modes.indexOf(cur) + 1) % modes.length];
+      state.settings.audioLanguage = nxt;
+      saveSettings();
+      showOsd(`기본 음성: ${labels[nxt]}`);
     }
   });
 
