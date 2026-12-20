@@ -11,7 +11,7 @@
   <link rel="manifest" href="./manifest.json" />
   <link rel="icon" type="image/png" href="./icon.png" />
   <link rel="apple-touch-icon" href="./icon.png" />
-  <link rel="stylesheet" href="./style.css?v=20261220_15" />
+  <link rel="stylesheet" href="./style.css?v=20261220_16" />
 </head>
 <body data-accent="SIGNAL_ORANGE" data-font="NORMAL">
   <div id="app">
@@ -82,11 +82,11 @@
               allowfullscreen
               referrerpolicy="strict-origin-when-cross-origin"
             ></iframe>
-            <video id="native-video" class="player-video hidden" controls playsinline></video>
+            <video id="native-video" class="player-video hidden" controls playsinline preload="auto"></video>
             <div id="audio-only-stage" class="audio-only-stage hidden">
               <img id="audio-album-art" class="audio-album-art" alt="" />
               <div class="audio-only-text">🎧 오디오 전용 (데이터 절약 중)</div>
-              <audio id="native-audio" class="native-audio" controls></audio>
+              <audio id="native-audio" class="native-audio" controls preload="auto"></audio>
             </div>
             <div id="player-loading" class="player-loading hidden">스트림 불러오는 중...</div>
           </div>
@@ -220,6 +220,6 @@
       </div>
     </div>
 
-  <script src="./app.js?v=20261220_15"></script>
+  <script src="./app.js?v=20261220_16"></script>
 </body>
 </html>
