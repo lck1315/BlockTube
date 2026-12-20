@@ -800,7 +800,7 @@
       el.nativeVideo.pause();
       el.nativeVideo.classList.add("hidden");
       el.audioOnlyStage.classList.remove("hidden");
-      el.audioAlbumArt.src = video.thumbnailUrl;
+      el.audioAlbumArt.src = video.videoId ? ytThumbUrl(video.videoId) : video.thumbnailUrl;
       el.nativeAudio.src = detail.audioUrl;
       el.nativeAudio.playbackRate = state.playbackRate;
       el.nativeAudio.loop = state.repeatOne;
@@ -820,6 +820,28 @@
       return true;
     }
     return false;
+  }
+
+  async function apiFetchLocalAdFreeStream(videoId, audioOnly) {
+    // web_server.py로 실행 중이거나 커스텀 백엔드가 있으면 안드로이드와 동일한 순수 무광고 스트림 추출
+    const isLocalOrigin = location.hostname === "localhost" || location.hostname === "127.0.0.1" || /^192\.168\.|^10\.|^172\./.test(location.hostname);
+    if (!isLocalOrigin) return null;
+    try {
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), 8000);
+      const res = await fetch(`/api/stream?v=${encodeURIComponent(videoId)}&audio=${audioOnly ? 1 : 0}`, { signal: ctrl.signal });
+      clearTimeout(timer);
+      if (!res.ok) return null;
+      const d = await res.json();
+      if (!d || d.error) return null;
+      return {
+        muxedUrl: d.isMuxed ? d.videoUrl : (d.hlsUrl || d.videoUrl),
+        hlsUrl: d.hlsUrl || null,
+        audioUrl: d.audioUrl || null,
+      };
+    } catch {
+      return null;
+    }
   }
 
   async function openVideo(video) {
@@ -859,16 +881,25 @@
     el.relatedList.innerHTML = "";
 
     const token = ++state.videoToken;
-    if (state.useNativeStream || state.audioOnly) {
-      activateAdFreeInvidiousEmbed(video.videoId);
-    } else {
-      activateEmbedPlayer(video.videoId);
-    }
+    el.playerLoading.classList.remove("hidden");
 
-    const detail = await apiFetchStreamDetail(video.videoId);
+    // 1순위: 로컬 BlockTube 무광고 스트림 서버(안드로이드 동일 방식)
+    // 2순위: Piped 공개 스트림 API
+    // 3순위: 위 서버가 모두 막힌 정적 GitHub Pages 환경에서는 깨짐 없이 youtube-nocookie 플레이어로 즉시 재생
+    const [localStream, detail] = await Promise.all([
+      apiFetchLocalAdFreeStream(video.videoId, state.audioOnly),
+      apiFetchStreamDetail(video.videoId),
+    ]);
     if (token !== state.videoToken) return;
 
-    state.selectedVideo._detail = detail;
+    const mergedDetail = {
+      ...(detail || {}),
+      muxedUrl: localStream?.muxedUrl || detail?.muxedUrl || null,
+      hlsUrl: localStream?.hlsUrl || detail?.hlsUrl || null,
+      audioUrl: localStream?.audioUrl || detail?.audioUrl || null,
+    };
+    state.selectedVideo._detail = mergedDetail;
+
     if (detail) {
       if (detail.title) {
         el.watchTitle.textContent = detail.title;
@@ -885,8 +916,13 @@
       renderRelatedList(state.relatedVideos, false);
     }
 
-    if ((state.useNativeStream || state.audioOnly) && detail && (detail.muxedUrl || detail.hlsUrl || detail.audioUrl)) {
-      activateNativePlayer(detail, video);
+    let playedNative = false;
+    if (state.useNativeStream || state.audioOnly) {
+      playedNative = activateNativePlayer(mergedDetail, video);
+    }
+    if (!playedNative) {
+      // yewtu.be는 YouTube 403 차단으로 영상이 안 열리므로, 즉시 재생 보장되는 youtube-nocookie로 폴백
+      activateEmbedPlayer(video.videoId);
     }
 
     if (state.relatedVideos.length < 4) {
@@ -1318,8 +1354,11 @@
     if (!state.selectedVideo) return;
     if (state.useNativeStream) {
       const ok = activateNativePlayer(state.selectedVideo._detail, state.selectedVideo);
-      if (!ok) activateAdFreeInvidiousEmbed(state.selectedVideo.videoId);
-      showOsd("🛡 무광고 재생 모드");
+      if (ok) showOsd("🛡 무광고 직접 스트림 재생");
+      else {
+        activateEmbedPlayer(state.selectedVideo.videoId);
+        showOsd("정적 웹은 브라우저 보안상 기본 플레이어로 재생됩니다 (완전 무광고: ./run_web.sh 또는 Mac 앱)");
+      }
     } else {
       activateEmbedPlayer(state.selectedVideo.videoId);
       showOsd("🎬 YouTube 임베드 모드");
@@ -1332,11 +1371,15 @@
     if (!state.selectedVideo) return;
     if (state.audioOnly) {
       const ok = activateNativePlayer(state.selectedVideo._detail, state.selectedVideo);
-      if (!ok) activateAdFreeInvidiousEmbed(state.selectedVideo.videoId);
-      showOsd("🎧 오디오 전용 무광고 모드");
+      if (ok) showOsd("🎧 오디오 전용 무광고 모드");
+      else {
+        state.audioOnly = false;
+        updatePlayerToolbarUI();
+        showOsd("오디오 전용 스트림은 ./run_web.sh 또는 Mac 앱에서 지원됩니다");
+      }
     } else if (state.useNativeStream) {
       const ok = activateNativePlayer(state.selectedVideo._detail, state.selectedVideo);
-      if (!ok) activateAdFreeInvidiousEmbed(state.selectedVideo.videoId);
+      if (!ok) activateEmbedPlayer(state.selectedVideo.videoId);
       showOsd("🎬 영상 모드 복귀");
     } else {
       activateEmbedPlayer(state.selectedVideo.videoId);
