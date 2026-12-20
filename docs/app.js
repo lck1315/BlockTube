@@ -178,6 +178,7 @@
     isDualSync: false,
     invidiousApis: [...DEFAULT_INVIDIOUS_STREAM_APIS],
     mediaUnlocked: false,
+    playbackWatchdog: null,
     captionBlobUrl: null,
     streamCache: new Map(), // videoId -> { ts, data }
     prefetchInFlight: new Set(),
@@ -698,6 +699,10 @@
           .sort((a, b) => b.height - a.height);
 
         const chosenMuxed = muxedMp4[0] || null;
+        const muxedHeight = chosenMuxed
+          ? parseInt(String(chosenMuxed.resolution || "0").replace(/\D/g, ""), 10) || 0
+          : 0;
+        const fallbackMuxedUrl = chosenMuxed ? toProxiedStreamUrl(chosenMuxed.url, base) : null;
         const preferredDash =
           videoTracks.find((v) => v.height <= maxH) ||
           videoTracks[videoTracks.length - 1] ||
@@ -728,11 +733,10 @@
           })
           .filter((c) => c && c.url);
 
-        const muxedUrl = preferredDash
-          ? preferredDash.url
-          : (chosenMuxed ? toProxiedStreamUrl(chosenMuxed.url, base) : null);
         const audioUrl = chosenAudio ? chosenAudio.url : null;
-        const isMuxed = !preferredDash && Boolean(chosenMuxed);
+        const preferMuxedDirectly = Boolean(fallbackMuxedUrl) && (muxedHeight >= 720 || !preferredDash || !audioUrl);
+        const muxedUrl = preferMuxedDirectly ? fallbackMuxedUrl : (preferredDash ? preferredDash.url : fallbackMuxedUrl);
+        const isMuxed = preferMuxedDirectly || (!preferredDash && Boolean(fallbackMuxedUrl));
 
         if (!muxedUrl && !audioUrl) continue;
 
@@ -759,6 +763,7 @@
         const out = {
           isMuxed,
           muxedUrl,
+          fallbackMuxedUrl,
           audioUrl,
           videoTracks,
           audioTracks,
@@ -1311,7 +1316,15 @@
   // 시청 화면 / 플레이어 (Android 방식 + 무광고 백엔드 우선)
   // =========================================================================
 
+  function clearPlaybackWatchdog() {
+    if (state.playbackWatchdog) {
+      clearInterval(state.playbackWatchdog);
+      state.playbackWatchdog = null;
+    }
+  }
+
   function stopAllMedia() {
+    clearPlaybackWatchdog();
     el.ytIframe.src = "about:blank";
     el.nativeVideo.pause();
     el.nativeVideo.removeAttribute("src");
@@ -1469,11 +1482,71 @@
     document.addEventListener("pointerdown", resume, { once: true, capture: true });
   }
 
-  function activateNativePlayer(detail, video) {
+  function recoverStalledPlayback(detail, video, token, mediaEl, usedFallbackMuxed) {
+    if (token !== state.videoToken) return;
+    clearPlaybackWatchdog();
+    const resumeAt = Number.isFinite(mediaEl?.currentTime) ? mediaEl.currentTime : 0;
+
+    if (!usedFallbackMuxed && detail?.fallbackMuxedUrl && detail.fallbackMuxedUrl !== detail.muxedUrl && !state.audioOnly) {
+      const recoveredDetail = {
+        ...detail,
+        isMuxed: true,
+        muxedUrl: detail.fallbackMuxedUrl,
+        audioUrl: null,
+      };
+      state.selectedVideo._detail = recoveredDetail;
+      showOsd("🔄 안정화 스트림으로 자동 전환 중...");
+      activateNativePlayer(recoveredDetail, video, true, resumeAt);
+      return;
+    }
+
+    if (video?.videoId) {
+      showOsd("🎬 일반 플레이어로 자동 전환합니다");
+      activateEmbedPlayer(video.videoId);
+    }
+  }
+
+  function startPlaybackWatchdog(detail, video, token, mediaEl, usedFallbackMuxed) {
+    clearPlaybackWatchdog();
+    let lastTime = Number.isFinite(mediaEl.currentTime) ? mediaEl.currentTime : 0;
+    let stalledTicks = 0;
+
+    const onError = () => {
+      if (token !== state.videoToken) return;
+      recoverStalledPlayback(detail, video, token, mediaEl, usedFallbackMuxed);
+    };
+    mediaEl.addEventListener("error", onError, { once: true });
+
+    state.playbackWatchdog = setInterval(() => {
+      if (token !== state.videoToken) {
+        clearPlaybackWatchdog();
+        return;
+      }
+      if (mediaEl.ended) return;
+      const cur = Number.isFinite(mediaEl.currentTime) ? mediaEl.currentTime : 0;
+      if (cur > lastTime + 0.05) {
+        lastTime = cur;
+        stalledTicks = 0;
+        return;
+      }
+      // 재생 중이거나(또는 버퍼링/네트워크 정체로 1초 부근에서 멈춘 상태)
+      if (!mediaEl.paused || mediaEl.readyState < 3) {
+        stalledTicks += 1;
+      } else {
+        stalledTicks = 0;
+      }
+      if (stalledTicks >= 4) {
+        recoverStalledPlayback(detail, video, token, mediaEl, usedFallbackMuxed);
+      }
+    }, 1000);
+  }
+
+  function activateNativePlayer(detail, video, usedFallbackMuxed = false, resumeAt = 0) {
     el.ytIframe.src = "about:blank";
     el.ytIframe.classList.add("hidden");
     el.playerLoading.classList.add("hidden");
     state.isDualSync = false;
+    clearPlaybackWatchdog();
     const token = state.videoToken;
 
     if (state.audioOnly && detail?.audioUrl) {
@@ -1489,6 +1562,7 @@
         showOsd("🔊 오디오 재생을 위해 화면을 한 번 눌러주세요");
         bindOneTapResumeAudio(token);
       });
+      startPlaybackWatchdog(detail, video, token, el.nativeAudio, usedFallbackMuxed);
       return true;
     }
 
@@ -1527,6 +1601,7 @@
         },
         { once: true }
       );
+      startPlaybackWatchdog(detail, video, token, el.nativeVideo, usedFallbackMuxed);
       applyCaptionTrack(detail.selectedCaption || null);
       return true;
     }
@@ -1539,6 +1614,15 @@
       el.nativeVideo.src = videoUrl;
       el.nativeVideo.playbackRate = state.playbackRate;
       el.nativeVideo.loop = state.repeatOne;
+      if (resumeAt > 0.5) {
+        el.nativeVideo.addEventListener(
+          "loadedmetadata",
+          () => {
+            if (token === state.videoToken) el.nativeVideo.currentTime = resumeAt;
+          },
+          { once: true }
+        );
+      }
       startMediaAutoPlay(el.nativeVideo, token, () => {
         // 유음 자동재생이 차단된 브라우저에서는 무음으로 즉시 시작 후 터치 시 소리 켜기
         el.nativeVideo.muted = true;
@@ -1546,6 +1630,7 @@
         showOsd("🔇 자동재생 중 · 화면을 누르면 소리가 켜집니다");
         bindOneTapResumeAudio(token);
       });
+      startPlaybackWatchdog(detail, video, token, el.nativeVideo, usedFallbackMuxed);
       applyCaptionTrack(detail.selectedCaption || null);
       return true;
     }
@@ -2176,9 +2261,9 @@
   }
   el.nativeVideo.addEventListener("timeupdate", () => {
     syncMiniProgress(el.nativeVideo);
-    if (state.isDualSync && !el.nativeVideo.paused && el.nativeAudio.readyState >= 2) {
+    if (state.isDualSync && !el.nativeVideo.paused && !el.nativeAudio.seeking && el.nativeAudio.readyState >= 2) {
       const diff = Math.abs(el.nativeVideo.currentTime - el.nativeAudio.currentTime);
-      if (diff > 0.35) el.nativeAudio.currentTime = el.nativeVideo.currentTime;
+      if (diff > 0.45) el.nativeAudio.currentTime = el.nativeVideo.currentTime;
     }
   });
   el.nativeVideo.addEventListener("play", () => {
