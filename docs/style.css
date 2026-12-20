@@ -45,7 +45,8 @@ html, body {
   max-width: 100%;
   min-height: 100%;
   overflow-x: clip;
-  touch-action: manipulation;
+  overscroll-behavior: none;
+  touch-action: pan-y;
   -webkit-font-smoothing: antialiased;
 }
 
@@ -440,9 +441,12 @@ button {
 }
 
 .load-more-wrap {
-  display: flex;
-  justify-content: center;
-  padding: 12px 0 4px;
+  height: 1px;
+  padding: 0;
+  margin: 0;
+  overflow: hidden;
+  visibility: hidden;
+  pointer-events: none;
 }
 
 /* =========================================================================

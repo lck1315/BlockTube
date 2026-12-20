@@ -371,8 +371,7 @@ class BlockTubeMainWindow(QMainWindow):
         self.feed_vbox.addWidget(self.feed_grid_widget)
 
         self.load_more_btn = QPushButton("영상 더 불러오기")
-        self.load_more_btn.setProperty("chip", True)
-        self.load_more_btn.setFixedWidth(220)
+        self.load_more_btn.setVisible(False)
         self.load_more_btn.clicked.connect(self.load_more_feed)
         self.feed_vbox.addWidget(self.load_more_btn, 0, Qt.AlignmentFlag.AlignCenter)
         self.feed_vbox.addStretch()
@@ -495,7 +494,7 @@ class BlockTubeMainWindow(QMainWindow):
         right_col.addWidget(self.related_scroll, 1)
 
         self.more_related_btn = QPushButton("관련 영상 더 보기")
-        self.more_related_btn.setProperty("chip", True)
+        self.more_related_btn.setVisible(False)
         self.more_related_btn.clicked.connect(self.load_more_related)
         right_col.addWidget(self.more_related_btn)
 
@@ -883,7 +882,7 @@ class BlockTubeMainWindow(QMainWindow):
             return
 
         self.feed_status_label.setVisible(False)
-        self.load_more_btn.setVisible(self.library_mode == LibraryViewMode.NONE)
+        self.load_more_btn.setVisible(False)
         self._render_feed_grid(self.feed_videos)
         # 초기 영상이 화면을 다 채우지 못해 스크롤바가 짧으면 자동으로 1회 추가 로드
         QTimer.singleShot(250, self._maybe_autofill_feed)
