@@ -38,6 +38,68 @@
     { id: "CLASSIC", label: "클래식·피아노", query: "클래식 피아노 명곡 모음" },
   ];
 
+  const MUSIC_GENRE_REFRESH_QUERIES = {
+    ALL: [
+      "2026 최신 인기 가요 모음",
+      "한국 음원 차트 인기곡 플레이리스트",
+      "드라이브 신나는 한국 노래 모음",
+      "요즘 뜨는 인디 힙합 R&B 음악",
+      "오늘 듣기 좋은 감성 팝송 모음",
+      "유튜브 인기 뮤직비디오 모음",
+      "출퇴근길 추천 음악 플레이리스트",
+      "국내 페스티벌 라이브 무대 모음",
+    ],
+    KPOP: [
+      "최신 케이팝 신곡 뮤직비디오",
+      "걸그룹 보이그룹 히트곡 모음",
+      "KPOP 댄스 인기곡 플레이리스트",
+      "음방 1위 케이팝 무대 모음",
+      "청량한 KPOP 여름 드라이브 곡",
+      "2026 KPOP 차트 인기 노래",
+    ],
+    LOFI: [
+      "chillhop beats to relax study",
+      "새벽 감성 로파이 비트 모음",
+      "코딩할 때 듣는 잔잔한 로파이",
+      "japanese lofi hip hop chill mix",
+      "비오는 날 로파이 재즈 비트",
+      "공부 집중용 인스트루멘탈 비트",
+    ],
+    JAZZ: [
+      "뉴욕 재즈 바 분위기 음악",
+      "아침 커피와 듣는 보사노바 재즈",
+      "비오는 날 카페 재즈 피아노",
+      "스무스 재즈 색소폰 연주 모음",
+      "저녁에 듣기 좋은 감성 재즈",
+      "호텔 라운지 재즈 플레이리스트",
+    ],
+    BALLAD: [
+      "한국 감성 발라드 명곡 모음",
+      "비오는 날 듣기 좋은 발라드",
+      "새벽에 듣는 이별 발라드 모음",
+      "드라마 OST 명곡 플레이리스트",
+      "90년대 2000년대 레전드 발라드",
+      "최신 한국 발라드 인기곡",
+    ],
+    CLASSIC: [
+      "쇼팽 모차르트 피아노 명곡",
+      "잠잘 때 듣는 잔잔한 클래식",
+      "지브리 OST 피아노 오케스트라",
+      "베토벤 비발디 클래식 협주곡",
+      "집중력 높이는 클래식 바이올린",
+      "아침을 여는 상쾌한 클래식",
+    ],
+  };
+
+  const TOPIC_REFRESH_QUERIES = {
+    POLITICS: ["국회 정치 뉴스 핵심 요약", "국제 정세 외교 안보 분석", "오늘의 시사 토론 이슈", "정치 평론 최신 뉴스", "글로벌 지정학 이슈 해설"],
+    ECONOMY: ["미국 증시 나스닥 시황 분석", "한국 경제 부동산 전망", "금리 환율 투자 전략", "재테크 주식 시장 핵심", "글로벌 빅테크 실적 분석"],
+    SCIENCE: ["최신 우주 천문학 다큐", "양자역학 물리학 쉽게 설명", "뇌과학 생물학 신기한 사실", "기후 에너지 미래 과학", "우주 망원경 최신 발견"],
+    TECH: ["최신 스마트폰 노트북 리뷰", "AI 인공지능 신기술 트렌드", "애플 맥북 아이폰 팁", "개발자 IT 기기 추천", "로봇 자율주행 최신 기술"],
+    GAMING: ["최신 스팀 인디 게임 추천", "콘솔 대작 게임 리뷰", "레트로 고전 게임 명작", "닌텐도 플스 신작 소식", "게임 스토리 명장면 요약"],
+    DOCUMENTARY: ["세계사 미스터리 다큐멘터리", "자연 동물 다큐 고화질", "한국사 역사 이야기 해설", "건축 문명 다큐멘터리", "인물 사건 실화 다큐"],
+  };
+
   const TRENDING_DIVERSE_QUERIES = [
     "오늘 최신 인기 영상",
     "최신 예능 하이라이트",
@@ -420,22 +482,36 @@
     return Array.isArray(data) ? data.slice(0, 6) : [];
   }
 
-  // iOS Safari 비동기 재생 잠금 해제 (사용자 탭 순간 동기 호출)
+  const SILENT_WAV_DATA_URI =
+    "data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA";
+
+  // iOS Safari / 모바일 브라우저 비동기 재생 잠금 해제 (사용자 탭 순간 동기 호출)
   function unlockMediaElements() {
-    if (state.mediaUnlocked) return;
-    state.mediaUnlocked = true;
     try {
-      el.nativeAudio.muted = true;
-      const p = el.nativeAudio.play();
-      if (p && typeof p.then === "function") {
-        p.then(() => {
-          el.nativeAudio.pause();
+      el.nativeVideo.playsInline = true;
+      el.nativeVideo.autoplay = true;
+      if (!state.mediaUnlocked) {
+        state.mediaUnlocked = true;
+        el.nativeAudio.muted = true;
+        el.nativeAudio.src = SILENT_WAV_DATA_URI;
+        const p = el.nativeAudio.play();
+        if (p && typeof p.then === "function") {
+          p.then(() => {
+            if (el.nativeAudio.src === SILENT_WAV_DATA_URI) {
+              el.nativeAudio.pause();
+              el.nativeAudio.removeAttribute("src");
+            }
+            el.nativeAudio.muted = false;
+          }).catch(() => {
+            if (el.nativeAudio.src === SILENT_WAV_DATA_URI) {
+              el.nativeAudio.removeAttribute("src");
+            }
+            el.nativeAudio.muted = false;
+            state.mediaUnlocked = false;
+          });
+        } else {
           el.nativeAudio.muted = false;
-        }).catch(() => {
-          el.nativeAudio.muted = false;
-        });
-      } else {
-        el.nativeAudio.muted = false;
+        }
       }
     } catch {}
   }
@@ -927,6 +1003,17 @@
 
   async function loadTopicFeed(topicId) {
     const topic = TOPICS.find((t) => t.id === topicId) || TOPICS[0];
+    const isSameActiveTopic =
+      state.activeTopic === topic.id &&
+      state.libraryMode === "NONE" &&
+      !state.searchQuery &&
+      state.feedVideos.length > 0;
+    if (isSameActiveTopic) {
+      if (!el.watchView.classList.contains("hidden")) minimizeVideo();
+      await refreshCurrentFeed();
+      return;
+    }
+
     state.activeTopic = topic.id;
     state.libraryMode = "NONE";
     state.searchQuery = null;
@@ -965,6 +1052,17 @@
 
   async function selectMusicGenre(genreId) {
     const genre = MUSIC_GENRES.find((g) => g.id === genreId) || MUSIC_GENRES[0];
+    const isSameGenre =
+      state.activeTopic === "MUSIC" &&
+      state.activeMusicGenre === genre.id &&
+      state.libraryMode === "NONE" &&
+      !state.searchQuery &&
+      state.feedVideos.length > 0;
+    if (isSameGenre) {
+      await refreshCurrentFeed();
+      return;
+    }
+
     state.activeTopic = "MUSIC";
     state.activeMusicGenre = genre.id;
     state.libraryMode = "NONE";
@@ -1083,8 +1181,6 @@
     }
   }
 
-  const MUSIC_REFRESH_SUFFIXES = ["신곡", "추천 플레이리스트", "명곡 모음", "라이브", "인기 차트", "드라이브", "감성", "최신곡", "베스트"];
-
   async function refreshCurrentFeed() {
     if (state.libraryMode !== "NONE") {
       openLibraryMode(state.libraryMode);
@@ -1113,22 +1209,34 @@
     } else {
       const isMusic = state.activeTopic === "MUSIC";
       const key = isMusic ? `MUSIC:${state.activeMusicGenre}` : state.activeTopic;
-      const suffixes = isMusic ? MUSIC_REFRESH_SUFFIXES : FEED_SUFFIXES;
-      const base = isMusic
+      const queryPool = isMusic
+        ? MUSIC_GENRE_REFRESH_QUERIES[state.activeMusicGenre] || MUSIC_GENRE_REFRESH_QUERIES.ALL
+        : TOPIC_REFRESH_QUERIES[state.activeTopic] || [];
+      const fallbackBase = isMusic
         ? (MUSIC_GENRES.find((g) => g.id === state.activeMusicGenre) || MUSIC_GENRES[0]).query
         : (TOPICS.find((t) => t.id === state.activeTopic) || TOPICS[0]).query;
-      // 현재 화면에 없는 새 영상이 나올 때까지 최대 2회 다른 키워드로 회전
-      for (let attempt = 0; attempt < 2; attempt++) {
-        const step = ((state.topicRefreshIdx[key] || 0) + 1) % suffixes.length;
+
+      let bestOrdered = [];
+      let bestUnseenCount = -1;
+      const maxAttempts = Math.min(3, Math.max(2, queryPool.length));
+
+      for (let attempt = 0; attempt < maxAttempts; attempt++) {
+        const poolLen = queryPool.length || FEED_SUFFIXES.length;
+        const step = ((state.topicRefreshIdx[key] || 0) + 1) % poolLen;
         state.topicRefreshIdx[key] = step;
-        const fetched = (await apiFetchSearch(`${base} ${suffixes[step]}`)).filter((v) => !v.isLive);
+        const query = queryPool.length ? queryPool[step] : `${fallbackBase} ${FEED_SUFFIXES[step]}`;
+        const fetched = (await apiFetchSearch(query)).filter((v) => !v.isLive);
+        if (token !== state.feedToken) return;
         const unseen = fetched.filter((v) => !prevIds.has(v.videoId));
-        if (unseen.length >= 4) {
-          items = [...unseen, ...fetched.filter((v) => prevIds.has(v.videoId))];
-          break;
+        const rest = fetched.filter((v) => prevIds.has(v.videoId));
+        const combined = [...unseen, ...rest];
+        if (unseen.length > bestUnseenCount) {
+          bestUnseenCount = unseen.length;
+          bestOrdered = combined;
         }
-        if (fetched.length) items = fetched;
+        if (unseen.length >= 8) break;
       }
+      items = bestOrdered;
     }
 
     if (token !== state.feedToken) return;
@@ -1136,7 +1244,6 @@
       showOsd("새 영상을 불러오지 못했습니다. 다시 눌러주세요");
       return;
     }
-    // 이전 화면에 없던 새 영상을 최상단에 우선 배치
     const fresh = items.filter((v) => !prevIds.has(v.videoId));
     const rest = items.filter((v) => prevIds.has(v.videoId));
     const ordered = fresh.length ? [...fresh, ...rest] : items;
@@ -1145,6 +1252,7 @@
     el.btnLoadMore.classList.remove("hidden");
     renderGrid(el.feedGrid, ordered, false);
     window.scrollTo(0, 0);
+    if (fresh.length) showOsd(`✨ 새로운 영상 ${fresh.length}개 업데이트!`);
   }
 
   function openLibraryMode(mode) {
@@ -1311,29 +1419,33 @@
     el.playerLoading.classList.add("hidden");
     el.ytIframe.classList.remove("hidden");
     const loopParams = state.repeatOne ? `&loop=1&playlist=${videoId}` : "";
-    el.ytIframe.src = `https://www.youtube-nocookie.com/embed/${videoId}?autoplay=1&rel=0&modestbranding=1${loopParams}`;
+    el.ytIframe.src = `https://www.youtube-nocookie.com/embed/${videoId}?autoplay=1&playsinline=1&enablejsapi=1&rel=0&modestbranding=1${loopParams}`;
   }
 
   function startMediaAutoPlay(mediaEl, token, onNotAllowed) {
     mediaEl.autoplay = true;
+    mediaEl.playsInline = true;
+    let notAllowedFired = false;
     const tryPlay = () => {
       if (token !== state.videoToken) return;
       const p = mediaEl.play();
       if (p && typeof p.catch === "function") {
         p.catch((err) => {
           if (token !== state.videoToken) return;
-          if (err && err.name === "NotAllowedError" && typeof onNotAllowed === "function") {
-            onNotAllowed();
+          if (err && err.name === "NotAllowedError" && !notAllowedFired) {
+            notAllowedFired = true;
+            if (typeof onNotAllowed === "function") onNotAllowed();
           }
         });
       }
     };
     tryPlay();
-    const onCanPlay = () => {
+    const retryIfPaused = () => {
       if (token !== state.videoToken) return;
       if (mediaEl.paused) tryPlay();
     };
-    mediaEl.addEventListener("canplay", onCanPlay, { once: true });
+    mediaEl.addEventListener("loadeddata", retryIfPaused, { once: true });
+    mediaEl.addEventListener("canplay", retryIfPaused, { once: true });
   }
 
   function bindOneTapResumeAudio(token) {
