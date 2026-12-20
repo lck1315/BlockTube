@@ -157,35 +157,44 @@ def _normalize_view_text(raw: str) -> str:
     return s
 
 
-def _estimate_upload_date(published_text: str) -> str:
+def estimate_upload_date(published_text: str) -> str:
     s = (published_text or "").strip()
     if not s:
         return ""
-    # 이미 YYYY-MM-DD 또는 YYYY.MM.DD 형식이면 정규화
-    iso_m = re.search(r"(\d{4})[.-](\d{1,2})[.-](\d{1,2})", s)
+    # 이미 YYYY-MM-DD 또는 YYYY.MM.DD 또는 YYYY. M. D. 형식이면 정규화
+    iso_m = re.search(r"(\d{4})\s*[.-]\s*(\d{1,2})\s*[.-]\s*(\d{1,2})", s)
     if iso_m:
         return f"{iso_m.group(1)}.{int(iso_m.group(2)):02d}.{int(iso_m.group(3)):02d}"
+
+    now = datetime.now()
+    low = s.lower()
+    if "방금" in s or "오늘" in s or "just now" in low or "today" in low:
+        return now.strftime("%Y.%m.%d")
+    if "어제" in s or "yesterday" in low:
+        return (now - timedelta(days=1)).strftime("%Y.%m.%d")
 
     num_m = re.search(r"(\d+)", s)
     if not num_m:
         return ""
     n = int(num_m.group(1))
-    now = datetime.now()
-    if "방금" in s or "초 전" in s or "분 전" in s:
+    if "초 전" in s or "분 전" in s or "second" in low or "minute" in low:
         dt = now
-    elif "시간 전" in s:
+    elif "시간 전" in s or "hour" in low:
         dt = now - timedelta(hours=n)
-    elif "일 전" in s:
+    elif "일 전" in s or "day" in low:
         dt = now - timedelta(days=n)
-    elif "주 전" in s:
+    elif "주 전" in s or "week" in low:
         dt = now - timedelta(weeks=n)
-    elif "개월 전" in s:
+    elif "개월 전" in s or "month" in low:
         dt = now - timedelta(days=30 * n)
-    elif "년 전" in s:
+    elif "년 전" in s or "year" in low:
         dt = now - timedelta(days=365 * n)
     else:
         return ""
     return dt.strftime("%Y.%m.%d")
+
+
+_estimate_upload_date = estimate_upload_date
 
 
 def _parse_video_renderer(obj: Dict[str, Any]) -> Optional[YouTubeVideoItem]:
@@ -209,7 +218,7 @@ def _parse_video_renderer(obj: Dict[str, Any]) -> Optional[YouTubeVideoItem]:
     )
     views = _normalize_view_text(raw_views)
     published = _read_text(obj.get("publishedTimeText"))
-    upload_date = _estimate_upload_date(published)
+    upload_date = estimate_upload_date(published)
     duration = _read_text(obj.get("lengthText"))
 
     avatar_url = ""
@@ -246,7 +255,11 @@ def _collect_video_renderers(
     if node is None or len(out) >= max_count:
         return
     if isinstance(node, dict):
-        v_obj = node.get("videoRenderer") or node.get("compactVideoRenderer")
+        v_obj = (
+            node.get("videoRenderer")
+            or node.get("compactVideoRenderer")
+            or node.get("gridVideoRenderer")
+        )
         if isinstance(v_obj, dict):
             item = _parse_video_renderer(v_obj)
             if item and item.video_id not in seen_ids:
@@ -255,7 +268,7 @@ def _collect_video_renderers(
         for k, v in node.items():
             if len(out) >= max_count:
                 break
-            if k in ("videoRenderer", "compactVideoRenderer"):
+            if k in ("videoRenderer", "compactVideoRenderer", "gridVideoRenderer"):
                 continue
             _collect_video_renderers(v, out, seen_ids, max_count)
     elif isinstance(node, list):
@@ -486,6 +499,7 @@ class YouTubeExtractor:
                 video_url=best_avc["url"],
                 audio_url=chosen_audio.url,
                 hls_url=best_hls["url"] if best_hls else None,
+                fallback_muxed_url=best_muxed["url"] if best_muxed else None,
                 is_muxed=False,
                 quality_label=f"{h}p · H.264" if h else "H.264",
                 available_audio_tracks=audio_tracks,

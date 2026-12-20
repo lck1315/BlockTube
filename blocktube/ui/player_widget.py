@@ -88,6 +88,9 @@ class NativeVideoPlayer(QWidget):
         self._is_fullscreen: bool = False
         self._auto_recovered_once: bool = False
         self._is_muted: bool = False
+        self._ignore_status_signals: bool = False
+        self._has_started_playing: bool = False
+        self._pending_seek_ms: int = 0
 
         # 메인 플레이어 (비디오 또는 통합 스트림)
         self.video_player = QMediaPlayer(self)
@@ -299,12 +302,14 @@ class NativeVideoPlayer(QWidget):
         self.audio_player.durationChanged.connect(self._on_audio_duration_changed)
         self.audio_player.playbackStateChanged.connect(self._on_audio_playback_state_changed)
         self.audio_player.mediaStatusChanged.connect(self._on_audio_media_status_changed)
+        self.audio_player.errorOccurred.connect(self._on_audio_error)
 
     def _active_player(self) -> QMediaPlayer:
         return self.audio_player if self._audio_only else self.video_player
 
     def set_loading(self, video: YouTubeVideoItem) -> None:
         self._video_item = video
+        self._stream = None
         self._auto_recovered_once = False
         self.stop()
         self.status_label.setText(f"'{video.title[:36]}' 불러오는 중...")
@@ -337,6 +342,11 @@ class NativeVideoPlayer(QWidget):
         self._audio_only = audio_only
         self._playback_rate = playback_rate
         self.stop()
+        self._duration_ms = max(0, int(stream.duration_sec or 0) * 1000)
+        self._has_started_playing = False
+        self._pending_seek_ms = max(0, int(start_pos_ms or 0))
+        if self._duration_ms > 0:
+            self.time_tot_label.setText(format_duration_sec(self._duration_ms // 1000) or "0:00")
 
         self.quality_badge.setText(stream.quality_label)
         self.audio_track_btn.setText(stream.selected_audio_track_label)
@@ -347,60 +357,73 @@ class NativeVideoPlayer(QWidget):
         muted = self._is_muted or (vol <= 0.0)
         self.mute_btn.setText("🔇" if muted else "🔊")
 
-        if audio_only and (stream.audio_url or stream.video_url):
-            self._dual_mode = False
-            self.stage_stack.setCurrentWidget(self.audio_only_view)
-            self.video_audio_output.setMuted(True)
-            self.sep_audio_output.setVolume(vol)
-            self.sep_audio_output.setMuted(muted)
-            src = stream.audio_url or stream.video_url
-            self.audio_player.setSource(QUrl(src))
-            self.audio_player.setPlaybackRate(playback_rate)
-            if start_pos_ms > 0:
-                self.audio_player.setPosition(start_pos_ms)
-            self.audio_player.play()
-        elif not stream.is_muxed and stream.video_url and stream.audio_url:
-            # 고화질 분리 DASH: 비디오(무음) + 오디오 동시 재생
-            self._dual_mode = True
-            self.stage_stack.setCurrentWidget(self.video_widget)
-            self.video_audio_output.setVolume(0.0)
-            self.video_audio_output.setMuted(True)
-            self.sep_audio_output.setVolume(vol)
-            self.sep_audio_output.setMuted(muted)
+        self._ignore_status_signals = True
+        try:
+            if audio_only and (stream.audio_url or stream.video_url):
+                self._dual_mode = False
+                self.stage_stack.setCurrentWidget(self.audio_only_view)
+                self.video_audio_output.setMuted(True)
+                self.sep_audio_output.setVolume(vol)
+                self.sep_audio_output.setMuted(muted)
+                src = stream.audio_url or stream.video_url
+                self.audio_player.setSource(QUrl(src))
+                self.audio_player.setPlaybackRate(playback_rate)
+                if start_pos_ms > 0:
+                    self.audio_player.setPosition(start_pos_ms)
+                self.audio_player.play()
+            elif not stream.is_muxed and stream.video_url and stream.audio_url:
+                # 고화질 분리 DASH: 비디오(무음) + 오디오 동시 재생
+                self._dual_mode = True
+                self.stage_stack.setCurrentWidget(self.video_widget)
+                self.video_audio_output.setVolume(0.0)
+                self.video_audio_output.setMuted(True)
+                self.sep_audio_output.setVolume(vol)
+                self.sep_audio_output.setMuted(muted)
 
-            self.video_player.setSource(QUrl(stream.video_url))
-            self.audio_player.setSource(QUrl(stream.audio_url))
-            self.video_player.setPlaybackRate(playback_rate)
-            self.audio_player.setPlaybackRate(playback_rate)
-            if start_pos_ms > 0:
-                self.video_player.setPosition(start_pos_ms)
-                self.audio_player.setPosition(start_pos_ms)
-            self.video_player.play()
-            self.audio_player.play()
-            self._sync_timer.start()
-        elif stream.video_url:
-            # 통합 MP4 / HLS 단일 스트림
-            self._dual_mode = False
-            self.stage_stack.setCurrentWidget(self.video_widget)
-            self.sep_audio_output.setMuted(True)
-            self.video_audio_output.setVolume(vol)
-            self.video_audio_output.setMuted(muted)
-            self.video_player.setSource(QUrl(stream.video_url))
-            self.video_player.setPlaybackRate(playback_rate)
-            if start_pos_ms > 0:
-                self.video_player.setPosition(start_pos_ms)
-            self.video_player.play()
-        else:
-            self.set_error("재생 가능한 스트림 URL을 찾지 못했습니다.")
+                self.video_player.setSource(QUrl(stream.video_url))
+                self.audio_player.setSource(QUrl(stream.audio_url))
+                self.video_player.setPlaybackRate(playback_rate)
+                self.audio_player.setPlaybackRate(playback_rate)
+                if start_pos_ms > 0:
+                    self.video_player.setPosition(start_pos_ms)
+                    self.audio_player.setPosition(start_pos_ms)
+                self.video_player.play()
+                self.audio_player.play()
+                self._sync_timer.start()
+            elif stream.video_url:
+                # 통합 MP4 / HLS 단일 스트림
+                self._dual_mode = False
+                self.stage_stack.setCurrentWidget(self.video_widget)
+                self.sep_audio_output.setMuted(True)
+                self.video_audio_output.setVolume(vol)
+                self.video_audio_output.setMuted(muted)
+                self.video_player.setSource(QUrl(stream.video_url))
+                self.video_player.setPlaybackRate(playback_rate)
+                if start_pos_ms > 0:
+                    self.video_player.setPosition(start_pos_ms)
+                self.video_player.play()
+            else:
+                self.set_error("재생 가능한 스트림 URL을 찾지 못했습니다.")
+        finally:
+            self._ignore_status_signals = False
 
     def stop(self) -> None:
-        self._sync_timer.stop()
-        self.video_player.stop()
-        self.audio_player.stop()
-        self.seek_slider.setValue(0)
-        self.time_cur_label.setText("0:00")
-        self.time_tot_label.setText("0:00")
-        self.play_btn.setText("▶ 재생")
+        self._ignore_status_signals = True
+        try:
+            self._sync_timer.stop()
+            self.video_player.stop()
+            self.audio_player.stop()
+            self.video_player.setSource(QUrl())
+            self.audio_player.setSource(QUrl())
+            self._duration_ms = 0
+            self._has_started_playing = False
+            self._pending_seek_ms = 0
+            self.seek_slider.setValue(0)
+            self.time_cur_label.setText("0:00")
+            self.time_tot_label.setText("0:00")
+            self.play_btn.setText("▶ 재생")
+        finally:
+            self._ignore_status_signals = False
 
     def is_playing(self) -> bool:
         return self._active_player().playbackState() == QMediaPlayer.PlaybackState.PlayingState
@@ -529,10 +552,14 @@ class NativeVideoPlayer(QWidget):
 
     def _on_position_changed(self, pos: int) -> None:
         if not self._audio_only:
+            if pos > 0:
+                self._has_started_playing = True
             self._update_time_ui(pos)
 
     def _on_audio_position_changed(self, pos: int) -> None:
         if self._audio_only:
+            if pos > 0:
+                self._has_started_playing = True
             self._update_time_ui(pos)
 
     def _update_time_ui(self, pos_ms: int) -> None:
@@ -556,32 +583,61 @@ class NativeVideoPlayer(QWidget):
             self.time_tot_label.setText(format_duration_sec(dur // 1000) or "0:00")
 
     def _on_playback_state_changed(self, state: QMediaPlayer.PlaybackState) -> None:
-        if self._audio_only:
+        if self._audio_only or self._ignore_status_signals:
             return
         playing = state == QMediaPlayer.PlaybackState.PlayingState
         self.play_btn.setText("⏸ 정지" if playing else "▶ 재생")
         self.playback_state_changed.emit(playing)
 
     def _on_audio_playback_state_changed(self, state: QMediaPlayer.PlaybackState) -> None:
-        if not self._audio_only:
+        if not self._audio_only or self._ignore_status_signals:
             return
         playing = state == QMediaPlayer.PlaybackState.PlayingState
         self.play_btn.setText("⏸ 정지" if playing else "▶ 재생")
         self.playback_state_changed.emit(playing)
 
+    def _apply_pending_seek(self) -> None:
+        if self._pending_seek_ms > 0:
+            target = self._pending_seek_ms
+            self._pending_seek_ms = 0
+            self.seek_to(target)
+
     def _on_media_status_changed(self, status: QMediaPlayer.MediaStatus) -> None:
-        if self._audio_only:
+        if self._audio_only or self._ignore_status_signals:
             return
-        if status == QMediaPlayer.MediaStatus.EndOfMedia:
+        if status in (QMediaPlayer.MediaStatus.LoadedMedia, QMediaPlayer.MediaStatus.BufferedMedia):
+            self._apply_pending_seek()
+        elif status == QMediaPlayer.MediaStatus.EndOfMedia:
             self._handle_ended()
 
     def _on_audio_media_status_changed(self, status: QMediaPlayer.MediaStatus) -> None:
-        if not self._audio_only:
+        if not self._audio_only or self._ignore_status_signals:
             return
-        if status == QMediaPlayer.MediaStatus.EndOfMedia:
+        if status in (QMediaPlayer.MediaStatus.LoadedMedia, QMediaPlayer.MediaStatus.BufferedMedia):
+            self._apply_pending_seek()
+        elif status == QMediaPlayer.MediaStatus.EndOfMedia:
             self._handle_ended()
 
     def _handle_ended(self) -> None:
+        active = self._active_player()
+        pos = active.position()
+        expected_dur = active.duration() or self._duration_ms or (
+            (self._stream.duration_sec * 1000) if self._stream and self._stream.duration_sec > 0 else 0
+        )
+        # 실제 영상 끝까지 재생된 경우에만 종료로 처리 (스트림 초기 끊김/조기 EOF로 다른 영상 전환 방지)
+        reached_end = (
+            self._has_started_playing
+            and expected_dur > 0
+            and pos >= max(expected_dur - 4000, int(expected_dur * 0.95))
+        )
+        if not reached_end:
+            if not self._auto_recovered_once and self._video_item is not None:
+                self._auto_recovered_once = True
+                self.auto_recover_requested.emit()
+                return
+            self.set_error("스트림 연결이 끊어졌습니다. 다시 재생을 눌러주세요.")
+            return
+
         if self._repeat_one:
             self.seek_to(0)
             self.play()
@@ -597,12 +653,25 @@ class NativeVideoPlayer(QWidget):
         self.seek_osd_requested.emit("⏩ +10초")
 
     def _on_error(self, error, error_string: str) -> None:
+        if self._ignore_status_signals or self._audio_only:
+            return
         if error != QMediaPlayer.Error.NoError:
             if not self._auto_recovered_once and self._video_item is not None:
                 self._auto_recovered_once = True
                 self.auto_recover_requested.emit()
                 return
             self.set_error(f"재생 오류가 발생했습니다: {error_string or '스트림 연결 실패'}")
+
+    def _on_audio_error(self, error, error_string: str) -> None:
+        if self._ignore_status_signals or (not self._audio_only and not self._dual_mode):
+            return
+        if error != QMediaPlayer.Error.NoError:
+            if not self._auto_recovered_once and self._video_item is not None:
+                self._auto_recovered_once = True
+                self.auto_recover_requested.emit()
+                return
+            if self._audio_only:
+                self.set_error(f"오디오 재생 오류가 발생했습니다: {error_string or '스트림 연결 실패'}")
 
     @staticmethod
     def _update_chip_style(btn: QPushButton, active: bool) -> None:

@@ -434,10 +434,13 @@ button {
 
 .card-meta {
   font-size: calc(11px * var(--font-scale));
-  color: var(--text-muted);
-  white-space: nowrap;
+  color: var(--text-sec);
+  line-height: 1.35;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
   overflow: hidden;
-  text-overflow: ellipsis;
+  word-break: keep-all;
 }
 
 .load-more-wrap {

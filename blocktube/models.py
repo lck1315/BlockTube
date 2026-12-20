@@ -232,6 +232,7 @@ class YouTubeStreamInfo:
     video_url: Optional[str] = None
     audio_url: Optional[str] = None
     hls_url: Optional[str] = None
+    fallback_muxed_url: Optional[str] = None
     is_muxed: bool = False
     quality_label: str = "자동"
     available_audio_tracks: List[AudioTrackOption] = field(default_factory=list)

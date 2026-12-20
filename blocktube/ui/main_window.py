@@ -1016,8 +1016,8 @@ class BlockTubeMainWindow(QMainWindow):
         self.watch_channel_label.setText(video.channel_name)
         if video.channel_avatar_url:
             ThumbnailLoader.instance().load(video.channel_avatar_url, self.watch_channel_avatar.set_avatar)
-        meta_parts = [p for p in (video.view_count_text, video.published_time_text) if p]
-        self.watch_meta_label.setText(" · ".join(meta_parts))
+        meta_parts = [p for p in (video.view_count_text, video.published_time_text, video.upload_date_text) if p]
+        self.watch_meta_label.setText(" · ".join(dict.fromkeys(meta_parts)))
         self._update_favorite_button()
 
         self.mini_progress.setValue(0)
@@ -1091,6 +1091,34 @@ class BlockTubeMainWindow(QMainWindow):
         self.mini_progress.setValue(int(max(0.0, min(1.0, ratio)) * 1000))
 
     def _auto_recover_current_video(self) -> None:
+        if (
+            self.current_stream is not None
+            and not self.settings.audio_only_mode
+            and not self.current_stream.is_muxed
+            and (self.current_stream.fallback_muxed_url or self.current_stream.hls_url)
+        ):
+            pos_ms = max(0, self.player.current_position_ms())
+            fallback_url = self.current_stream.fallback_muxed_url or self.current_stream.hls_url
+            fallback_stream = YouTubeStreamInfo(
+                video_id=self.current_stream.video_id,
+                video_url=fallback_url,
+                audio_url=self.current_stream.audio_url,
+                hls_url=self.current_stream.hls_url,
+                is_muxed=True,
+                quality_label="안정화 · MP4",
+                available_audio_tracks=self.current_stream.available_audio_tracks,
+                selected_audio_track_label=self.current_stream.selected_audio_track_label,
+                duration_sec=self.current_stream.duration_sec,
+            )
+            self.current_stream = fallback_stream
+            self.show_osd("↻ 안정화 스트림으로 자동 복구 중...")
+            self.player.load_stream(
+                fallback_stream,
+                audio_only=False,
+                playback_rate=self.playback_rate,
+                start_pos_ms=pos_ms,
+            )
+            return
         self.show_osd("↻ 스트림 자동 복구 중...")
         self._reload_stream_preserving_position()
 
@@ -1237,15 +1265,20 @@ class BlockTubeMainWindow(QMainWindow):
         self.mini_play_btn.setText("⏸" if is_playing else "▶")
 
     def _on_playback_ended(self) -> None:
+        if self.selected_video is None or self.current_stream is None:
+            return
         # 음악 채널이면 현재 피드의 다음 곡, 일반이면 관련 영상 첫 번째 자동 연속 재생
         next_video: Optional[YouTubeVideoItem] = None
-        if self.active_topic == TopicCategory.MUSIC and self.feed_videos and self.selected_video:
+        if self.active_topic == TopicCategory.MUSIC and self.feed_videos:
             for idx, v in enumerate(self.feed_videos):
                 if v.video_id == self.selected_video.video_id and idx + 1 < len(self.feed_videos):
                     next_video = self.feed_videos[idx + 1]
                     break
         if next_video is None and self.current_detail and self.current_detail.related_videos:
-            next_video = self.current_detail.related_videos[0]
+            for v in self.current_detail.related_videos:
+                if v.video_id != self.selected_video.video_id:
+                    next_video = v
+                    break
 
         if next_video is not None:
             self.show_osd(f"⏭ 다음 영상: {next_video.title[:24]}")

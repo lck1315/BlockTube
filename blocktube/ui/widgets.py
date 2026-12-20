@@ -19,6 +19,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from ..extractor import estimate_upload_date
 from ..models import YouTubeVideoItem
 from ..storage import CACHE_DIR
 from ..theme import SURFACE_DARK
@@ -276,10 +277,12 @@ class VideoCard(QFrame):
         ch_row.addWidget(self.channel_label, 1)
         text_col.addLayout(ch_row)
 
-        meta_parts = [p for p in (video.view_count_text, video.published_time_text, video.upload_date_text) if p]
+        upload_date = video.upload_date_text or estimate_upload_date(video.published_time_text)
+        meta_parts = [p for p in (video.view_count_text, video.published_time_text, upload_date) if p]
         meta_text = " · ".join(dict.fromkeys(meta_parts)) if meta_parts else "YouTube"
         self.meta_label = QLabel(meta_text)
         self.meta_label.setProperty("role", "secondary")
+        self.meta_label.setWordWrap(True)
         text_col.addWidget(self.meta_label)
 
         bottom_row.addLayout(text_col, 1)
@@ -336,9 +339,11 @@ class RelatedVideoRow(QFrame):
         channel.setProperty("role", "secondary")
         info_col.addWidget(channel)
 
-        meta_parts = [p for p in (video.view_count_text, video.published_time_text) if p]
-        meta = QLabel(" · ".join(meta_parts))
+        upload_date = video.upload_date_text or estimate_upload_date(video.published_time_text)
+        meta_parts = [p for p in (video.view_count_text, video.published_time_text, upload_date) if p]
+        meta = QLabel(" · ".join(dict.fromkeys(meta_parts)))
         meta.setProperty("role", "muted")
+        meta.setWordWrap(True)
         info_col.addWidget(meta)
         info_col.addStretch()
 

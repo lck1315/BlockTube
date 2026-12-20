@@ -294,18 +294,84 @@
     return null;
   }
 
+  function formatDateYmd(date) {
+    if (!(date instanceof Date) || Number.isNaN(date.getTime())) return "";
+    const y = date.getFullYear();
+    const m = String(date.getMonth() + 1).padStart(2, "0");
+    const d = String(date.getDate()).padStart(2, "0");
+    return `${y}.${m}.${d}`;
+  }
+
+  function formatElapsedFromEpoch(ms) {
+    const t = Number(ms);
+    if (!Number.isFinite(t) || t <= 0) return "";
+    const sec = Math.max(0, Math.floor((Date.now() - t) / 1000));
+    if (sec < 60) return "방금 전";
+    if (sec < 3600) return `${Math.floor(sec / 60)}분 전`;
+    if (sec < 86400) return `${Math.floor(sec / 3600)}시간 전`;
+    if (sec < 86400 * 7) return `${Math.floor(sec / 86400)}일 전`;
+    if (sec < 86400 * 30) return `${Math.floor(sec / (86400 * 7))}주 전`;
+    if (sec < 86400 * 365) return `${Math.floor(sec / (86400 * 30))}개월 전`;
+    return `${Math.floor(sec / (86400 * 365))}년 전`;
+  }
+
+  function estimateUploadDate(publishedText, uploadedEpochMs = 0) {
+    const epoch = Number(uploadedEpochMs);
+    if (Number.isFinite(epoch) && epoch > 0) {
+      const ms = epoch < 1e12 ? epoch * 1000 : epoch;
+      return formatDateYmd(new Date(ms));
+    }
+    const s = String(publishedText || "").trim();
+    if (!s) return "";
+    const iso = s.match(/(\d{4})\s*[.-]\s*(\d{1,2})\s*[.-]\s*(\d{1,2})/);
+    if (iso) return `${iso[1]}.${String(Number(iso[2])).padStart(2, "0")}.${String(Number(iso[3])).padStart(2, "0")}`;
+    const now = new Date();
+    const low = s.toLowerCase();
+    if (s.includes("방금") || s.includes("오늘") || low.includes("just now") || low.includes("today")) {
+      return formatDateYmd(now);
+    }
+    if (s.includes("어제") || low.includes("yesterday")) {
+      return formatDateYmd(new Date(now.getTime() - 86400 * 1000));
+    }
+    const numM = s.match(/(\d+)/);
+    if (!numM) return "";
+    const n = Number(numM[1]);
+    let deltaMs = 0;
+    if (s.includes("초 전") || s.includes("분 전") || low.includes("second") || low.includes("minute")) deltaMs = 0;
+    else if (s.includes("시간 전") || low.includes("hour")) deltaMs = n * 3600 * 1000;
+    else if (s.includes("일 전") || low.includes("day")) deltaMs = n * 86400 * 1000;
+    else if (s.includes("주 전") || low.includes("week")) deltaMs = n * 7 * 86400 * 1000;
+    else if (s.includes("개월 전") || low.includes("month")) deltaMs = n * 30 * 86400 * 1000;
+    else if (s.includes("년 전") || low.includes("year")) deltaMs = n * 365 * 86400 * 1000;
+    else return "";
+    return formatDateYmd(new Date(now.getTime() - deltaMs));
+  }
+
+  function buildMetaText(viewCountText, publishedTimeText, uploadDateText) {
+    const resolvedDate = uploadDateText || estimateUploadDate(publishedTimeText);
+    const parts = [];
+    for (const p of [viewCountText, publishedTimeText, resolvedDate]) {
+      if (p && !parts.includes(p)) parts.push(p);
+    }
+    return parts.join(" · ") || "YouTube";
+  }
+
   function normalizePipedItem(item) {
     if (!item) return null;
     const rawUrl = item.url || "";
     const videoId = extractVideoId(rawUrl.startsWith("http") ? rawUrl : `https://youtube.com${rawUrl}`);
     if (!videoId) return null;
+    const uploadedMs = Number(item.uploaded) > 0 ? Number(item.uploaded) : 0;
+    const publishedTimeText = item.uploadedDate || formatElapsedFromEpoch(uploadedMs);
+    const uploadDateText = estimateUploadDate(publishedTimeText, uploadedMs);
     return {
       videoId,
       title: item.title || "제목 없음",
       channelName: item.uploaderName || "YouTube",
       channelAvatarUrl: resolveAvatarUrl(item.uploaderAvatar || ""),
       viewCountText: item.views >= 0 ? formatKoreanViews(item.views) : "",
-      publishedTimeText: item.uploadedDate || "",
+      publishedTimeText,
+      uploadDateText,
       durationText: formatDuration(item.duration),
       thumbnailUrl: ytThumbUrl(videoId),
     };
@@ -588,6 +654,7 @@
                       channelAvatarUrl: "",
                       viewCountText: rv.viewCount >= 0 ? formatKoreanViews(rv.viewCount) : (rv.viewCountText || ""),
                       publishedTimeText: rv.publishedText || "",
+                      uploadDateText: estimateUploadDate(rv.publishedText || "", rv.published || 0),
                       durationText: formatDuration(rv.lengthSeconds),
                       thumbnailUrl: ytThumbUrl(rv.videoId),
                     }
@@ -597,7 +664,7 @@
           : [];
 
         const out = {
-          isMuxed: Boolean(chosenMuxed),
+          isMuxed,
           muxedUrl,
           audioUrl,
           videoTracks,
@@ -615,6 +682,7 @@
             : "",
           viewCountText: formatKoreanViews(d.viewCount),
           publishedTimeText: d.publishedText || "",
+          uploadDateText: estimateUploadDate(d.publishedText || "", d.published || 0),
           description: d.description || "",
           relatedVideos: related,
         };
@@ -783,7 +851,7 @@
   function createVideoCardEl(video) {
     const card = document.createElement("article");
     card.className = "video-card";
-    const meta = [video.viewCountText, video.publishedTimeText].filter(Boolean).join(" · ") || "YouTube";
+    const meta = buildMetaText(video.viewCountText, video.publishedTimeText, video.uploadDateText);
     const safeThumb = video.videoId ? ytThumbUrl(video.videoId) : video.thumbnailUrl;
     const safeAvatar = resolveAvatarUrl(video.channelAvatarUrl || "");
     const avatarHtml = safeAvatar
@@ -1278,7 +1346,7 @@
     el.watchTitle.textContent = video.title;
     el.watchChannel.textContent = video.channelName;
     setWatchChannelAvatar(video.channelAvatarUrl);
-    el.watchMeta.textContent = [video.viewCountText, video.publishedTimeText].filter(Boolean).join(" · ");
+    el.watchMeta.textContent = buildMetaText(video.viewCountText, video.publishedTimeText, video.uploadDateText);
     el.watchDesc.textContent = "영상 내용 불러오는 중...";
     el.watchDesc.classList.add("collapsed");
     el.btnToggleDesc.textContent = "▼";
@@ -1304,7 +1372,7 @@
         if (detail.title) el.watchTitle.textContent = detail.title;
         if (detail.channelName) el.watchChannel.textContent = detail.channelName;
         if (detail.channelAvatarUrl) setWatchChannelAvatar(detail.channelAvatarUrl);
-        el.watchMeta.textContent = [detail.viewCountText, detail.publishedTimeText].filter(Boolean).join(" · ");
+        el.watchMeta.textContent = buildMetaText(detail.viewCountText, detail.publishedTimeText, detail.uploadDateText);
         el.watchDesc.textContent = detail.description || "설명이 없습니다.";
         state.relatedVideos = detail.relatedVideos || [];
         renderGrid(el.relatedGrid, state.relatedVideos, false);
@@ -1327,8 +1395,8 @@
         el.miniChannel.textContent = backendStream.channelName;
       }
       if (backendStream.channelAvatarUrl) setWatchChannelAvatar(backendStream.channelAvatarUrl);
-      if (backendStream.viewCountText || backendStream.publishedTimeText) {
-        el.watchMeta.textContent = [backendStream.viewCountText, backendStream.publishedTimeText].filter(Boolean).join(" · ");
+      if (backendStream.viewCountText || backendStream.publishedTimeText || backendStream.uploadDateText) {
+        el.watchMeta.textContent = buildMetaText(backendStream.viewCountText, backendStream.publishedTimeText, backendStream.uploadDateText);
       }
       if (backendStream.description) {
         el.watchDesc.textContent = backendStream.description;
@@ -1405,14 +1473,27 @@
     updateBarsUI();
   }
 
-  function playNextAuto() {
-    if (state.repeatOne) return;
+  function playNextAuto(mediaEl) {
+    if (state.repeatOne || !state.selectedVideo) return;
+    // 실제 영상 끝에 도달한 경우에만 다음 영상으로 전환 (조기 EOF/끊김으로 인한 강제 전환 방지)
+    const media = mediaEl || (state.audioOnly ? el.nativeAudio : el.nativeVideo);
+    const dur = Number(media?.duration);
+    const cur = Number(media?.currentTime);
+    const reachedEnd =
+      Number.isFinite(dur) &&
+      dur > 0 &&
+      Number.isFinite(cur) &&
+      cur >= Math.max(dur - 4, dur * 0.95);
+    if (!reachedEnd) return;
+
     let next = null;
     if (state.activeTopic === "MUSIC" && state.selectedVideo) {
       const idx = state.feedVideos.findIndex((v) => v.videoId === state.selectedVideo.videoId);
       if (idx >= 0 && idx + 1 < state.feedVideos.length) next = state.feedVideos[idx + 1];
     }
-    if (!next && state.relatedVideos.length) next = state.relatedVideos[0];
+    if (!next && state.relatedVideos.length) {
+      next = state.relatedVideos.find((v) => v.videoId !== state.selectedVideo.videoId) || null;
+    }
     if (next) {
       showOsd(`⏭ 다음 영상: ${next.title.slice(0, 20)}`);
       openVideo(next);
@@ -1896,9 +1977,11 @@
   el.nativeAudio.addEventListener("timeupdate", () => {
     if (state.audioOnly) syncMiniProgress(el.nativeAudio);
   });
-  el.nativeVideo.addEventListener("ended", playNextAuto);
+  el.nativeVideo.addEventListener("ended", () => {
+    if (!state.audioOnly) playNextAuto(el.nativeVideo);
+  });
   el.nativeAudio.addEventListener("ended", () => {
-    if (state.audioOnly) playNextAuto();
+    if (state.audioOnly) playNextAuto(el.nativeAudio);
   });
 
   // 무한 스크롤 자동 업데이트 (피드 + 관련 동영상)
