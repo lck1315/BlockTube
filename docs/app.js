@@ -13,6 +13,11 @@
     "https://pipedapi.nosebs.ru",
   ];
 
+  // 맥 서버 없이 100% 무료·무광고 HTTP 206 프록시 스트림을 제공하는 공개 Invidious API 목록
+  const DEFAULT_INVIDIOUS_STREAM_APIS = [
+    "https://yt.chocolatemoo53.com",
+  ];
+
   const TOPICS = [
     { id: "TRENDING", label: "인기", code: "HOT", desc: "지금 가장 화제인 인기 급상승 영상", query: "한국 인기 급상승 동영상" },
     { id: "MUSIC", label: "음악", code: "MUS", desc: "광고 없는 음악 · 플레이리스트 감상", query: "인기 음악 플레이리스트 공식 MV" },
@@ -104,6 +109,8 @@
     activeSettingsTab: "playback",
     autoTunnelEndpoint: "",
     isDualSync: false,
+    invidiousApis: [...DEFAULT_INVIDIOUS_STREAM_APIS],
+    mediaUnlocked: false,
   };
 
   state.activeTopic = state.settings.defaultTopic || "TRENDING";
@@ -316,66 +323,196 @@
     return Array.isArray(data) ? data.slice(0, 6) : [];
   }
 
-  async function loadAutoTunnelEndpoint() {
+  // iOS Safari 비동기 재생 잠금 해제 (사용자 탭 순간 동기 호출)
+  function unlockMediaElements() {
+    if (state.mediaUnlocked) return;
+    state.mediaUnlocked = true;
     try {
-      const res = await fetch(`./endpoint.json?t=${Date.now()}`, { cache: "no-store" });
-      if (!res.ok) return "";
-      const data = await res.json();
-      const ep = String(data?.endpoint || "").trim().replace(/\/+$/, "");
-      if (ep.startsWith("http")) {
-        state.autoTunnelEndpoint = ep;
-        // 실제 헬스체크 후 상단에 🛡 무광고 배지 표시
-        fetch(`${ep}/api/health`, { cache: "no-store" })
-          .then((r) => (r.ok ? r.json() : null))
-          .then((h) => {
-            if (h && h.ok && el.adfreeStatusBadge) {
-              el.adfreeStatusBadge.textContent = "🛡 무광고";
-              el.adfreeStatusBadge.classList.remove("hidden");
-            }
-          })
-          .catch(() => {});
-        return ep;
+      el.nativeAudio.muted = true;
+      const p = el.nativeAudio.play();
+      if (p && typeof p.then === "function") {
+        p.then(() => {
+          el.nativeAudio.pause();
+          el.nativeAudio.muted = false;
+        }).catch(() => {
+          el.nativeAudio.muted = false;
+        });
+      } else {
+        el.nativeAudio.muted = false;
       }
     } catch {}
-    return "";
+  }
+
+  // 공개 Invidious 활성 API 서버 목록 자동 최신화 (맥 서버 전혀 불필요!)
+  async function refreshPublicInvidiousInstances() {
+    try {
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), 5000);
+      const res = await fetch("https://api.invidious.io/instances.json", { signal: ctrl.signal });
+      clearTimeout(timer);
+      if (res.ok) {
+        const arr = await res.json();
+        if (Array.isArray(arr)) {
+          for (const entry of arr) {
+            const info = Array.isArray(entry) ? entry[1] : null;
+            if (info && info.type === "https" && info.api === true && typeof info.uri === "string") {
+              const clean = info.uri.replace(/\/+$/, "");
+              if (!state.invidiousApis.includes(clean)) {
+                state.invidiousApis.push(clean);
+              }
+            }
+          }
+        }
+      }
+    } catch {}
+
+    if (el.adfreeStatusBadge && state.invidiousApis.length > 0) {
+      el.adfreeStatusBadge.textContent = "🛡 무광고";
+      el.adfreeStatusBadge.classList.remove("hidden");
+    }
+  }
+
+  function toProxiedStreamUrl(rawUrl, instanceBase) {
+    if (!rawUrl) return null;
+    if (rawUrl.startsWith("/")) return `${instanceBase}${rawUrl}`;
+    try {
+      const u = new URL(rawUrl);
+      if (u.hostname.endsWith("googlevideo.com")) {
+        return `${instanceBase}${u.pathname}${u.search}`;
+      }
+      return rawUrl;
+    } catch {
+      return null;
+    }
+  }
+
+  async function apiFetchServerlessInvidiousStream(videoId) {
+    for (const base of state.invidiousApis) {
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), 9000);
+      try {
+        const res = await fetch(`${base}/api/v1/videos/${encodeURIComponent(videoId)}?local=true`, {
+          signal: ctrl.signal,
+        });
+        clearTimeout(timer);
+        if (!res.ok) continue;
+        const d = await res.json();
+        if (!d || d.error) continue;
+
+        const formatStreams = Array.isArray(d.formatStreams) ? d.formatStreams : [];
+        const adaptive = Array.isArray(d.adaptiveFormats) ? d.adaptiveFormats : [];
+
+        // 1) 통합 MP4 (있으면 단일 재생)
+        const muxedMp4 = formatStreams
+          .filter((f) => String(f.type || "").includes("video/mp4") && f.url)
+          .sort((a, b) => parseInt(b.resolution || "0", 10) - parseInt(a.resolution || "0", 10));
+
+        // 2) 분리 DASH H.264 MP4 비디오 (720p 우선, 없으면 480p/360p)
+        const avcVideos = adaptive
+          .filter((f) => {
+            const t = String(f.type || "");
+            return t.includes("video/mp4") && t.includes("avc1") && f.url;
+          })
+          .map((f) => ({
+            ...f,
+            height: parseInt(String(f.resolution || "0").replace(/\D/g, ""), 10) || 0,
+          }))
+          .filter((f) => f.height > 0 && f.height <= 720)
+          .sort((a, b) => b.height - a.height);
+
+        // 3) AAC M4A 오디오 (iOS Safari & Chrome 100% 호환)
+        const aacAudios = adaptive
+          .filter((f) => String(f.type || "").includes("audio/mp4") && f.url)
+          .sort((a, b) => parseInt(b.bitrate || "0", 10) - parseInt(a.bitrate || "0", 10));
+
+        const chosenMuxed = muxedMp4[0] || null;
+        const chosenVideo = avcVideos[0] || null;
+        const chosenAudio = aacAudios[0] || null;
+
+        const muxedUrl = chosenMuxed
+          ? toProxiedStreamUrl(chosenMuxed.url, base)
+          : (chosenVideo ? toProxiedStreamUrl(chosenVideo.url, base) : null);
+        const audioUrl = chosenAudio ? toProxiedStreamUrl(chosenAudio.url, base) : null;
+
+        if (!muxedUrl && !audioUrl) continue;
+
+        const related = Array.isArray(d.recommendedVideos)
+          ? d.recommendedVideos
+              .map((rv) =>
+                rv && rv.videoId
+                  ? {
+                      videoId: rv.videoId,
+                      title: rv.title || "제목 없음",
+                      channelName: rv.author || "YouTube",
+                      channelAvatarUrl: "",
+                      viewCountText: rv.viewCount >= 0 ? formatKoreanViews(rv.viewCount) : (rv.viewCountText || ""),
+                      publishedTimeText: rv.publishedText || "",
+                      durationText: formatDuration(rv.lengthSeconds),
+                      thumbnailUrl: ytThumbUrl(rv.videoId),
+                    }
+                  : null
+              )
+              .filter(Boolean)
+          : [];
+
+        return {
+          isMuxed: Boolean(chosenMuxed),
+          muxedUrl,
+          audioUrl,
+          qualityLabel: chosenMuxed
+            ? `${chosenMuxed.resolution || "MP4"}`
+            : `${chosenVideo?.height || 720}p · H.264`,
+          title: d.title || "",
+          channelName: d.author || "",
+          channelAvatarUrl: Array.isArray(d.authorThumbnails) && d.authorThumbnails.length
+            ? resolveAvatarUrl(d.authorThumbnails[d.authorThumbnails.length - 1].url || "")
+            : "",
+          viewCountText: formatKoreanViews(d.viewCount),
+          publishedTimeText: d.publishedText || "",
+          description: d.description || "",
+          relatedVideos: related,
+        };
+      } catch {
+        clearTimeout(timer);
+      }
+    }
+    return null;
   }
 
   async function apiFetchAdFreeBackendStream(videoId, audioOnly) {
+    // 1순위: 사용자가 직접 설정한 백엔드 또는 로컬 서버가 켜져 있을 때
     const customBase = (state.settings.customBackendUrl || "").trim().replace(/\/+$/, "");
     const isLocalOrigin =
       location.hostname === "localhost" ||
       location.hostname === "127.0.0.1" ||
       /^192\.168\.|^10\.|^172\./.test(location.hostname);
 
-    if (!customBase && !isLocalOrigin && !state.autoTunnelEndpoint) {
-      await loadAutoTunnelEndpoint();
+    if (customBase || isLocalOrigin) {
+      const base = customBase || "";
+      try {
+        const ctrl = new AbortController();
+        const timer = setTimeout(() => ctrl.abort(), 8000);
+        const res = await fetch(`${base}/api/stream?v=${encodeURIComponent(videoId)}&audio=${audioOnly ? 1 : 0}`, {
+          signal: ctrl.signal,
+        });
+        clearTimeout(timer);
+        if (res.ok) {
+          const d = await res.json();
+          if (d && !d.error) {
+            return {
+              isMuxed: !!d.isMuxed,
+              muxedUrl: d.videoPath ? `${base}${d.videoPath}` : (d.videoUrl || null),
+              hlsUrl: d.hlsUrl || null,
+              audioUrl: d.audioPath ? `${base}${d.audioPath}` : (d.audioUrl || null),
+              qualityLabel: d.qualityLabel || "720p",
+            };
+          }
+        }
+      } catch {}
     }
 
-    const base = customBase || (isLocalOrigin ? "" : state.autoTunnelEndpoint);
-    if (base === "" && !isLocalOrigin) return null;
-
-    try {
-      const ctrl = new AbortController();
-      const timer = setTimeout(() => ctrl.abort(), 45000);
-      const res = await fetch(`${base}/api/stream?v=${encodeURIComponent(videoId)}&audio=${audioOnly ? 1 : 0}`, {
-        signal: ctrl.signal,
-      });
-      clearTimeout(timer);
-      if (!res.ok) return null;
-      const d = await res.json();
-      if (!d || d.error) return null;
-      const videoUrl = d.videoPath ? `${base}${d.videoPath}` : (d.videoUrl || null);
-      const audioUrl = d.audioPath ? `${base}${d.audioPath}` : (d.audioUrl || null);
-      return {
-        isMuxed: !!d.isMuxed,
-        muxedUrl: videoUrl,
-        hlsUrl: d.hlsUrl || null,
-        audioUrl,
-        qualityLabel: d.qualityLabel || "720p",
-      };
-    } catch {
-      return null;
-    }
+    // 2순위 (기본): 맥 서버 없이 24시간 무료 동작하는 공개 무광고 Invidious 206 프록시 스트림!
+    return apiFetchServerlessInvidiousStream(videoId);
   }
 
   async function apiFetchStreamDetail(videoId) {
@@ -884,7 +1021,10 @@
       el.nativeAudio.loop = state.repeatOne;
 
       el.nativeVideo.play().catch(() => {});
-      el.nativeAudio.play().catch(() => {});
+      el.nativeAudio.play().catch(() => {
+        // 모바일 브라우저가 비동기 오디오 자동재생을 막은 경우 비디오도 일시정지해 사용자가 ▶ 버튼 클릭 시 소리+영상 동시 시작!
+        el.nativeVideo.pause();
+      });
       return true;
     }
 
@@ -903,6 +1043,7 @@
   }
 
   async function openVideo(video) {
+    unlockMediaElements();
     if (state.selectedVideo?.videoId === video.videoId && state.isMinimized) {
       restoreVideo();
       return;
@@ -956,6 +1097,26 @@
 
       if (backendStream && (backendStream.muxedUrl || backendStream.audioUrl)) {
         state.selectedVideo._detail = { ...(state.selectedVideo._detail || {}), ...backendStream };
+        if (backendStream.title) {
+          el.watchTitle.textContent = backendStream.title;
+          el.miniTitle.textContent = backendStream.title;
+        }
+        if (backendStream.channelName) {
+          el.watchChannel.textContent = backendStream.channelName;
+          el.miniChannel.textContent = backendStream.channelName;
+        }
+        if (backendStream.channelAvatarUrl) setWatchChannelAvatar(backendStream.channelAvatarUrl);
+        if (backendStream.viewCountText || backendStream.publishedTimeText) {
+          el.watchMeta.textContent = [backendStream.viewCountText, backendStream.publishedTimeText].filter(Boolean).join(" · ");
+        }
+        if (backendStream.description) {
+          el.watchDesc.textContent = backendStream.description;
+        }
+        if (Array.isArray(backendStream.relatedVideos) && backendStream.relatedVideos.length && !state.relatedVideos.length) {
+          state.relatedVideos = backendStream.relatedVideos;
+          renderGrid(el.relatedGrid, state.relatedVideos, false);
+        }
+
         const ok = activateNativePlayer(state.selectedVideo._detail, video);
         if (ok) {
           showOsd(`🛡 무광고 재생 (${backendStream.qualityLabel || "720p"})`);
@@ -963,11 +1124,9 @@
         }
       }
 
-      // 무광고 서버가 꺼져 있거나 연결 실패 시, 몰래 광고 나오는 iframe으로 넘기지 않고 명확히 안내!
       el.playerLoading.innerHTML = `
         <div style="text-align:center; padding:12px;">
-          <div style="margin-bottom:8px;">무광고 스트림 서버에 연결할 수 없습니다</div>
-          <div style="font-size:11px; color:#9e9e9e; margin-bottom:10px;">맥에서 ./start_tunnel.sh 실행 중인지 확인해 주세요</div>
+          <div style="margin-bottom:8px;">공개 무광고 스트림 서버 응답 지연</div>
           <button id="btn-retry-adfree" class="flat-accent-btn" style="margin-right:6px;">↻ 다시 시도</button>
           <button id="btn-fallback-embed" class="flat-chip-btn">일반 플레이어로 열기</button>
         </div>
@@ -1442,7 +1601,7 @@
 
   applyTheme();
   buildTopicBar();
-  loadAutoTunnelEndpoint();
+  refreshPublicInvidiousInstances();
   loadTopicFeed(state.activeTopic);
   if (initialVid) {
     openVideo({
