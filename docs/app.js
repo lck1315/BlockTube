@@ -2,7 +2,7 @@
   "use strict";
 
   const STORAGE_KEYS = {
-    SETTINGS: "blocktube_web_settings_v1",
+    SETTINGS: "blocktube_web_settings_v2",
     FAVORITES: "blocktube_web_favorites_v1",
     HISTORY: "blocktube_web_history_v1",
   };
@@ -53,7 +53,7 @@
     fontScale: "NORMAL",
     defaultTopic: "TRENDING",
     defaultRate: 1.0,
-    preferNativeStream: false,
+    preferNativeStream: true,
     audioOnly: false,
     backgroundPlay: true,
     customPipedApi: "",
@@ -753,7 +753,7 @@
   }
 
   function updatePlayerToolbarUI() {
-    el.btnModeToggle.textContent = state.useNativeStream ? "⚡ 스트림" : "🎬 임베드";
+    el.btnModeToggle.textContent = state.useNativeStream ? "🛡 무광고 모드" : "🎬 YT 임베드";
     el.btnModeToggle.classList.toggle("active", state.useNativeStream);
     el.btnAudioOnly.classList.toggle("active", state.audioOnly);
     el.btnRepeat.classList.toggle("active", state.repeatOne);
@@ -766,6 +766,18 @@
     } else {
       el.watchChannelAvatar.textContent = "▶";
     }
+  }
+
+  function activateAdFreeInvidiousEmbed(videoId) {
+    el.nativeVideo.pause();
+    el.nativeAudio.pause();
+    el.nativeVideo.classList.add("hidden");
+    el.audioOnlyStage.classList.add("hidden");
+    el.playerLoading.classList.add("hidden");
+    el.ytIframe.classList.remove("hidden");
+    const loopParam = state.repeatOne ? "&loop=1" : "";
+    const listenParam = state.audioOnly ? "&listen=1" : "";
+    el.ytIframe.src = `https://yewtu.be/embed/${videoId}?autoplay=1&local=true&quality=dash${loopParam}${listenParam}`;
   }
 
   function activateEmbedPlayer(videoId) {
@@ -847,10 +859,10 @@
     el.relatedList.innerHTML = "";
 
     const token = ++state.videoToken;
-    if (!state.useNativeStream && !state.audioOnly) {
-      activateEmbedPlayer(video.videoId);
+    if (state.useNativeStream || state.audioOnly) {
+      activateAdFreeInvidiousEmbed(video.videoId);
     } else {
-      el.playerLoading.classList.remove("hidden");
+      activateEmbedPlayer(video.videoId);
     }
 
     const detail = await apiFetchStreamDetail(video.videoId);
@@ -873,12 +885,8 @@
       renderRelatedList(state.relatedVideos, false);
     }
 
-    if (state.useNativeStream || state.audioOnly) {
-      const ok = activateNativePlayer(detail, video);
-      if (!ok) {
-        showOsd("직접 스트림 미지원 영상 · 임베드 모드로 전환");
-        activateEmbedPlayer(video.videoId);
-      }
+    if ((state.useNativeStream || state.audioOnly) && detail && (detail.muxedUrl || detail.hlsUrl || detail.audioUrl)) {
+      activateNativePlayer(detail, video);
     }
 
     if (state.relatedVideos.length < 4) {
@@ -1310,13 +1318,8 @@
     if (!state.selectedVideo) return;
     if (state.useNativeStream) {
       const ok = activateNativePlayer(state.selectedVideo._detail, state.selectedVideo);
-      if (ok) showOsd("⚡ 무광고 직접 스트림 모드");
-      else {
-        state.useNativeStream = false;
-        updatePlayerToolbarUI();
-        activateEmbedPlayer(state.selectedVideo.videoId);
-        showOsd("이 영상은 임베드 모드로 재생됩니다");
-      }
+      if (!ok) activateAdFreeInvidiousEmbed(state.selectedVideo.videoId);
+      showOsd("🛡 무광고 재생 모드");
     } else {
       activateEmbedPlayer(state.selectedVideo.videoId);
       showOsd("🎬 YouTube 임베드 모드");
@@ -1329,14 +1332,11 @@
     if (!state.selectedVideo) return;
     if (state.audioOnly) {
       const ok = activateNativePlayer(state.selectedVideo._detail, state.selectedVideo);
-      if (ok) showOsd("🎧 오디오 전용 모드");
-      else {
-        state.audioOnly = false;
-        updatePlayerToolbarUI();
-        showOsd("오디오 스트림을 찾을 수 없습니다");
-      }
+      if (!ok) activateAdFreeInvidiousEmbed(state.selectedVideo.videoId);
+      showOsd("🎧 오디오 전용 무광고 모드");
     } else if (state.useNativeStream) {
-      activateNativePlayer(state.selectedVideo._detail, state.selectedVideo);
+      const ok = activateNativePlayer(state.selectedVideo._detail, state.selectedVideo);
+      if (!ok) activateAdFreeInvidiousEmbed(state.selectedVideo.videoId);
       showOsd("🎬 영상 모드 복귀");
     } else {
       activateEmbedPlayer(state.selectedVideo.videoId);
@@ -1420,16 +1420,16 @@
     { passive: true }
   );
 
-  // 모바일 하단 5탭 바
-  el.mobNavHome?.addEventListener("click", () => { loadTopicFeed("TRENDING"); window.scrollTo({ top: 0, behavior: "smooth" }); });
-  el.mobNavMusic?.addEventListener("click", () => { loadTopicFeed("MUSIC"); window.scrollTo({ top: 0, behavior: "smooth" }); });
+  // 모바일 하단 2D 5탭 바 (흔들림 방지를 위해 smooth 스크롤 제거 및 즉시 이동)
+  el.mobNavHome?.addEventListener("click", () => { window.scrollTo(0, 0); loadTopicFeed("TRENDING"); });
+  el.mobNavMusic?.addEventListener("click", () => { window.scrollTo(0, 0); loadTopicFeed("MUSIC"); });
   el.mobNavSearch?.addEventListener("click", () => {
-    window.scrollTo({ top: 0, behavior: "smooth" });
-    el.searchInput.focus();
+    window.scrollTo(0, 0);
+    el.searchInput.focus({ preventScroll: true });
     el.searchInput.select();
   });
-  el.mobNavFav?.addEventListener("click", () => { openLibraryMode("FAVORITES"); window.scrollTo({ top: 0, behavior: "smooth" }); });
-  el.mobNavHist?.addEventListener("click", () => { openLibraryMode("HISTORY"); window.scrollTo({ top: 0, behavior: "smooth" }); });
+  el.mobNavFav?.addEventListener("click", () => { window.scrollTo(0, 0); openLibraryMode("FAVORITES"); });
+  el.mobNavHist?.addEventListener("click", () => { window.scrollTo(0, 0); openLibraryMode("HISTORY"); });
 
   // 전역 단축키 (YouTube 동일: / 또는 Cmd+K로 검색창 포커스)
   window.addEventListener("keydown", (e) => {

@@ -44,8 +44,17 @@ html, body {
   font-size: calc(14px * var(--font-scale));
   line-height: 1.45;
   min-height: 100%;
+  width: 100%;
+  max-width: 100%;
+  overflow-x: clip;
   touch-action: manipulation;
   -webkit-font-smoothing: antialiased;
+}
+
+#app {
+  width: 100%;
+  max-width: 100%;
+  overflow-x: clip;
 }
 
 .hidden {
@@ -429,6 +438,8 @@ body.sidebar-collapsed .side-label {
   flex: 1;
   padding: 12px 20px 32px;
   width: 100%;
+  max-width: 100%;
+  min-height: 72vh;
 }
 
 .feed-status {
@@ -1010,18 +1021,18 @@ body.sidebar-collapsed .side-label {
 
   .watch-view {
     gap: 14px;
-    margin: -8px -10px 0;
+    margin: 0;
   }
 
   .player-shell {
     position: sticky;
     top: var(--header-h);
     z-index: 25;
-    border-radius: 0;
+    border-radius: 8px;
   }
 
   .yt-watch-meta {
-    padding: 0 12px;
+    padding: 0 2px;
   }
 
   .yt-action-pills {
@@ -1034,7 +1045,7 @@ body.sidebar-collapsed .side-label {
   .yt-action-pills::-webkit-scrollbar { display: none; }
 
   .watch-right {
-    padding: 0 12px;
+    padding: 0 2px;
   }
 
   .related-row {
@@ -1048,9 +1059,10 @@ body.sidebar-collapsed .side-label {
     border-radius: 0;
     border-left: none;
     border-right: none;
-    bottom: calc(56px + env(safe-area-inset-bottom, 0px));
+    bottom: calc(52px + env(safe-area-inset-bottom, 0px));
   }
 
+  /* 2D 플랫 미니멀 하단 고정 네비게이션 바 (흔들림 없음) */
   .mobile-bottom-nav {
     display: grid;
     grid-template-columns: repeat(5, 1fr);
@@ -1059,32 +1071,43 @@ body.sidebar-collapsed .side-label {
     right: 0;
     bottom: 0;
     z-index: 48;
-    background: var(--bg);
-    border-top: 1px solid var(--border);
-    padding: 4px 4px calc(4px + env(safe-area-inset-bottom, 0px));
-    height: calc(56px + env(safe-area-inset-bottom, 0px));
+    background: #121212;
+    border-top: 1px solid #2c2c2c;
+    padding: 0 0 env(safe-area-inset-bottom, 0px);
+    height: calc(52px + env(safe-area-inset-bottom, 0px));
+    contain: layout paint;
   }
 
   .mob-nav-btn {
+    position: relative;
     background: transparent;
     border: none;
-    color: var(--text-sec);
+    border-top: 2px solid transparent;
+    color: #8a8a8a;
     display: flex;
     flex-direction: column;
     align-items: center;
     justify-content: center;
-    gap: 2px;
+    gap: 3px;
+    height: 52px;
+    padding: 0;
+    font-weight: 600;
+    transition: color 0.12s ease, border-color 0.12s ease;
   }
   .mob-nav-btn.active {
-    color: var(--text);
-    font-weight: 700;
+    color: var(--primary);
+    border-top-color: var(--primary);
   }
-  .mob-nav-icon {
-    font-size: 18px;
-    line-height: 1;
+  .mob-svg {
+    width: 18px;
+    height: 18px;
+    display: block;
+    flex-shrink: 0;
   }
   .mob-nav-label {
     font-size: 10px;
+    line-height: 1;
+    letter-spacing: 0.01em;
   }
 
   .modal-backdrop {
@@ -1106,12 +1129,12 @@ body.sidebar-collapsed .side-label {
 @media (max-width: 540px) {
   .feed-grid {
     grid-template-columns: 1fr;
-    gap: 18px;
+    gap: 16px;
   }
   .video-card .thumb-wrap {
-    border-radius: 0;
-    margin: 0 -10px;
-    width: calc(100% + 20px);
+    border-radius: 8px;
+    margin: 0;
+    width: 100%;
   }
   .topic-grid {
     grid-template-columns: 1fr;
