@@ -209,6 +209,7 @@
     contextLabel: document.getElementById("context-label"),
     btnContextBack: document.getElementById("btn-context-back"),
     feedView: document.getElementById("feed-view"),
+    ptrIndicator: document.getElementById("ptr-indicator"),
     feedStatus: document.getElementById("feed-status"),
     feedGrid: document.getElementById("feed-grid"),
     btnLoadMore: document.getElementById("btn-load-more"),
@@ -2339,8 +2340,96 @@
   const params = new URLSearchParams(window.location.search);
   const initialVid = extractVideoId(params.get("v") || "");
 
+  function setupPullToRefresh() {
+    const ind = el.ptrIndicator;
+    if (!ind) return;
+    const iconEl = ind.querySelector(".ptr-icon");
+    const textEl = ind.querySelector(".ptr-text");
+    const THRESHOLD = 56;
+    let startX = 0;
+    let startY = 0;
+    let tracking = false;
+    let ready = false;
+    let isRefreshing = false;
+
+    const resetIndicator = () => {
+      tracking = false;
+      ready = false;
+      ind.classList.remove("dragging", "ready", "refreshing");
+      ind.style.height = "0px";
+      ind.style.opacity = "0";
+      if (iconEl) iconEl.textContent = "↓";
+      if (textEl) textEl.textContent = "아래로 당겨서 업데이트";
+    };
+
+    window.addEventListener(
+      "touchstart",
+      (e) => {
+        if (isRefreshing || e.touches.length !== 1) return;
+        if (el.feedView.classList.contains("hidden")) return;
+        if (!el.settingsModal.classList.contains("hidden")) return;
+        if (el.pickerModal && !el.pickerModal.classList.contains("hidden")) return;
+        if (e.target && e.target.closest && e.target.closest(".topic-scroll")) return;
+        if (window.scrollY > 2) return;
+        startX = e.touches[0].clientX;
+        startY = e.touches[0].clientY;
+        tracking = true;
+        ready = false;
+      },
+      { passive: true }
+    );
+
+    window.addEventListener(
+      "touchmove",
+      (e) => {
+        if (!tracking || isRefreshing || e.touches.length !== 1) return;
+        const dx = e.touches[0].clientX - startX;
+        const dy = e.touches[0].clientY - startY;
+        if (dy <= 0 || Math.abs(dx) > Math.abs(dy) * 1.2 || window.scrollY > 2) {
+          if (dy < -8 || Math.abs(dx) > Math.abs(dy) * 1.2) resetIndicator();
+          return;
+        }
+        const pull = Math.min(82, dy * 0.52);
+        if (pull > 6 && e.cancelable) e.preventDefault();
+        ind.classList.add("dragging");
+        ind.style.height = `${pull}px`;
+        ind.style.opacity = String(Math.min(1, pull / THRESHOLD));
+        ready = pull >= THRESHOLD;
+        ind.classList.toggle("ready", ready);
+        if (iconEl) iconEl.textContent = "↓";
+        if (textEl) textEl.textContent = ready ? "놓으면 새 영상 업데이트" : "아래로 당겨서 업데이트";
+      },
+      { passive: false }
+    );
+
+    const onTouchEnd = async () => {
+      if (!tracking || isRefreshing) return;
+      tracking = false;
+      ind.classList.remove("dragging");
+      if (!ready) {
+        resetIndicator();
+        return;
+      }
+      isRefreshing = true;
+      ind.classList.remove("ready");
+      ind.classList.add("refreshing");
+      if (iconEl) iconEl.textContent = "↻";
+      if (textEl) textEl.textContent = "새 영상 불러오는 중...";
+      try {
+        await refreshCurrentFeed();
+      } finally {
+        isRefreshing = false;
+        resetIndicator();
+      }
+    };
+
+    window.addEventListener("touchend", onTouchEnd, { passive: true });
+    window.addEventListener("touchcancel", resetIndicator, { passive: true });
+  }
+
   applyTheme();
   buildTopicBar();
+  setupPullToRefresh();
   refreshPublicInvidiousInstances();
   loadTopicFeed(state.activeTopic);
   if (initialVid) {

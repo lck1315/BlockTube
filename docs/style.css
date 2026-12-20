@@ -63,6 +63,59 @@ html, body {
   display: none !important;
 }
 
+/* 스마트폰 웹 당겨서 새로고침 (Pull-to-Refresh) */
+.ptr-indicator {
+  height: 0;
+  opacity: 0;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  font-size: calc(12px * var(--font-scale));
+  font-weight: 700;
+  color: var(--text-sec);
+  background: var(--surface);
+  border-bottom: 1px solid transparent;
+  transition: height 0.18s ease, opacity 0.18s ease, color 0.15s ease;
+  user-select: none;
+}
+
+.ptr-indicator.dragging {
+  transition: none;
+}
+
+.ptr-indicator.ready {
+  color: var(--primary);
+  border-bottom-color: var(--border);
+}
+
+.ptr-indicator.refreshing {
+  height: 46px !important;
+  opacity: 1 !important;
+  color: var(--primary);
+  border-bottom-color: var(--border);
+}
+
+.ptr-icon {
+  display: inline-block;
+  font-size: 15px;
+  transition: transform 0.15s ease;
+}
+
+.ptr-indicator.ready .ptr-icon {
+  transform: rotate(180deg);
+}
+
+.ptr-indicator.refreshing .ptr-icon {
+  animation: ptr-spin 0.8s linear infinite;
+}
+
+@keyframes ptr-spin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
 button {
   font-family: inherit;
   cursor: pointer;
