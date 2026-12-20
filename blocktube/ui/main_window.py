@@ -114,6 +114,7 @@ class BlockTubeMainWindow(QMainWindow):
         self._video_token: int = 0
         self._feed_more_step: int = 0
         self._trending_refresh_idx: int = 0
+        self._topic_refresh_idx: dict[str, int] = {}
         self._related_more_step: int = 0
         self._is_loading_more_feed: bool = False
         self._is_loading_more_related: bool = False
@@ -757,15 +758,31 @@ class BlockTubeMainWindow(QMainWindow):
         if self.library_mode != LibraryViewMode.NONE:
             self.open_library_mode(self.library_mode)
             return
+
+        prev_ids = {v.video_id for v in self.feed_videos}
+        self._feed_token += 1
+        token = self._feed_token
+        self._feed_more_step = 0
+        self.show_osd("🔄 새로운 영상으로 업데이트 중...")
+
         if self.search_query:
-            self.search_videos(self.search_query)
+            q_base = self.search_query
+            key = f"SEARCH:{q_base}"
+            step = (self._topic_refresh_idx.get(key, 0) + 1) % (len(FEED_SUFFIXES) + 1)
+            self._topic_refresh_idx[key] = step
+            q = q_base if step == 0 else f"{q_base} {FEED_SUFFIXES[step - 1]}"
+
+            def task():
+                items = YouTubeExtractor.fetch_search_videos(q)
+                fresh = [v for v in items if v.video_id not in prev_ids]
+                rest = [v for v in items if v.video_id in prev_ids]
+                self._signals.feed_loaded.emit(token, fresh + rest if fresh else items, False)
+
+            self._executor.submit(task)
             return
+
         if self.active_topic == TopicCategory.TRENDING:
             self._trending_refresh_idx = (self._trending_refresh_idx + 1) % (len(TRENDING_DIVERSE_QUERIES) + 1)
-            self._feed_token += 1
-            token = self._feed_token
-            self.show_osd("🔄 새 추천 영상 업데이트 중...")
-
             idx = self._trending_refresh_idx
 
             def task():
@@ -773,11 +790,29 @@ class BlockTubeMainWindow(QMainWindow):
                     items = YouTubeExtractor.fetch_trending_videos()
                 else:
                     items = YouTubeExtractor.fetch_search_videos(TRENDING_DIVERSE_QUERIES[idx - 1])
-                self._signals.feed_loaded.emit(token, items, False)
+                fresh = [v for v in items if v.video_id not in prev_ids]
+                rest = [v for v in items if v.video_id in prev_ids]
+                self._signals.feed_loaded.emit(token, fresh + rest if fresh else items, False)
 
             self._executor.submit(task)
-        else:
-            self.load_topic_feed(self.active_topic)
+            return
+
+        is_music = self.active_topic == TopicCategory.MUSIC
+        key = f"MUSIC:{self.active_music_genre.name}" if is_music else self.active_topic.name
+        suffixes = (["신곡", "추천 플레이리스트", "명곡 모음", "라이브", "인기 차트", "드라이브", "감성", "최신곡"] if is_music else FEED_SUFFIXES)
+        base = self.active_music_genre.query_keyword if is_music else self.active_topic.query_keyword
+        step = (self._topic_refresh_idx.get(key, 0) + 1) % len(suffixes)
+        self._topic_refresh_idx[key] = step
+        q = f"{base} {suffixes[step]}"
+        sort_param = None if is_music else self.active_topic.sort_filter_param
+
+        def task():
+            items = YouTubeExtractor.fetch_search_videos(q, sort_param)
+            fresh = [v for v in items if v.video_id not in prev_ids]
+            rest = [v for v in items if v.video_id in prev_ids]
+            self._signals.feed_loaded.emit(token, fresh + rest if fresh else items, False)
+
+        self._executor.submit(task)
 
     def load_more_feed(self) -> None:
         if self._is_loading_more_feed or self.library_mode != LibraryViewMode.NONE:

@@ -104,6 +104,7 @@
     videoToken: 0,
     feedMoreStep: 0,
     trendingRefreshIdx: 0,
+    topicRefreshIdx: {},
     relatedMoreStep: 0,
     isLoadingMore: false,
     sleepRemainingSec: null,
@@ -1082,33 +1083,68 @@
     }
   }
 
+  const MUSIC_REFRESH_SUFFIXES = ["신곡", "추천 플레이리스트", "명곡 모음", "라이브", "인기 차트", "드라이브", "감성", "최신곡", "베스트"];
+
   async function refreshCurrentFeed() {
     if (state.libraryMode !== "NONE") {
       openLibraryMode(state.libraryMode);
       return;
     }
+
+    const prevIds = new Set(state.feedVideos.map((v) => v.videoId));
+    const token = ++state.feedToken;
+    state.feedMoreStep = 0;
+    showOsd("🔄 새로운 영상으로 업데이트 중...");
+
+    let items = [];
     if (state.searchQuery) {
-      searchVideos(state.searchQuery);
-      return;
-    }
-    if (state.activeTopic === "TRENDING") {
+      const key = `SEARCH:${state.searchQuery}`;
+      const step = ((state.topicRefreshIdx[key] || 0) + 1) % (FEED_SUFFIXES.length + 1);
+      state.topicRefreshIdx[key] = step;
+      const q = step === 0 ? state.searchQuery : `${state.searchQuery} ${FEED_SUFFIXES[step - 1]}`;
+      items = await apiFetchSearch(q);
+    } else if (state.activeTopic === "TRENDING") {
       state.trendingRefreshIdx = (state.trendingRefreshIdx + 1) % (TRENDING_DIVERSE_QUERIES.length + 1);
-      const token = ++state.feedToken;
-      showOsd("🔄 새 추천 영상 업데이트 중");
-      const items =
+      const raw =
         state.trendingRefreshIdx === 0
           ? await apiFetchTrending()
           : await apiFetchSearch(TRENDING_DIVERSE_QUERIES[state.trendingRefreshIdx - 1]);
-      if (token !== state.feedToken) return;
-      if (items.length) {
-        state.feedVideos = items;
-        el.feedStatus.classList.add("hidden");
-        el.btnLoadMore.classList.remove("hidden");
-        renderGrid(el.feedGrid, items, false);
+      items = raw.filter((v) => !v.isLive);
+    } else {
+      const isMusic = state.activeTopic === "MUSIC";
+      const key = isMusic ? `MUSIC:${state.activeMusicGenre}` : state.activeTopic;
+      const suffixes = isMusic ? MUSIC_REFRESH_SUFFIXES : FEED_SUFFIXES;
+      const base = isMusic
+        ? (MUSIC_GENRES.find((g) => g.id === state.activeMusicGenre) || MUSIC_GENRES[0]).query
+        : (TOPICS.find((t) => t.id === state.activeTopic) || TOPICS[0]).query;
+      // 현재 화면에 없는 새 영상이 나올 때까지 최대 2회 다른 키워드로 회전
+      for (let attempt = 0; attempt < 2; attempt++) {
+        const step = ((state.topicRefreshIdx[key] || 0) + 1) % suffixes.length;
+        state.topicRefreshIdx[key] = step;
+        const fetched = (await apiFetchSearch(`${base} ${suffixes[step]}`)).filter((v) => !v.isLive);
+        const unseen = fetched.filter((v) => !prevIds.has(v.videoId));
+        if (unseen.length >= 4) {
+          items = [...unseen, ...fetched.filter((v) => prevIds.has(v.videoId))];
+          break;
+        }
+        if (fetched.length) items = fetched;
       }
+    }
+
+    if (token !== state.feedToken) return;
+    if (!items.length) {
+      showOsd("새 영상을 불러오지 못했습니다. 다시 눌러주세요");
       return;
     }
-    loadTopicFeed(state.activeTopic);
+    // 이전 화면에 없던 새 영상을 최상단에 우선 배치
+    const fresh = items.filter((v) => !prevIds.has(v.videoId));
+    const rest = items.filter((v) => prevIds.has(v.videoId));
+    const ordered = fresh.length ? [...fresh, ...rest] : items;
+    state.feedVideos = ordered;
+    el.feedStatus.classList.add("hidden");
+    el.btnLoadMore.classList.remove("hidden");
+    renderGrid(el.feedGrid, ordered, false);
+    window.scrollTo(0, 0);
   }
 
   function openLibraryMode(mode) {
