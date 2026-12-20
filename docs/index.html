@@ -3,13 +3,15 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate" />
+  <meta http-equiv="Pragma" content="no-cache" />
   <title>BlockTube</title>
   <meta name="theme-color" content="#121212" />
   <meta name="description" content="BlockTube — Teenage Engineering / Braun 2D 플랫 미니멀 YouTube" />
   <link rel="manifest" href="./manifest.json" />
   <link rel="icon" type="image/png" href="./icon.png" />
   <link rel="apple-touch-icon" href="./icon.png" />
-  <link rel="stylesheet" href="./style.css?v=20261220_9" />
+  <link rel="stylesheet" href="./style.css?v=20261220_10" />
 </head>
 <body data-accent="SIGNAL_ORANGE" data-font="NORMAL">
   <div id="app">
@@ -19,6 +21,7 @@
       <nav id="topic-nav" class="topic-scroll" aria-label="주제 피드"></nav>
 
       <div class="topic-bar-actions">
+        <span id="adfree-status-badge" class="adblock-pill hidden">🛡 무광고</span>
         <span id="sleep-badge" class="sleep-badge hidden"></span>
         <button id="btn-search-toggle" class="flat-icon-btn" title="검색 (/)">
           <svg class="svg-16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>
@@ -199,6 +202,6 @@
     </div>
   </div>
 
-  <script src="./app.js?v=20261220_9"></script>
+  <script src="./app.js?v=20261220_10"></script>
 </body>
 </html>

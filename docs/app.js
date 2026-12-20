@@ -114,6 +114,7 @@
     topicBar: document.getElementById("topic-bar"),
     brandHome: document.getElementById("brand-home"),
     topicNav: document.getElementById("topic-nav"),
+    adfreeStatusBadge: document.getElementById("adfree-status-badge"),
     sleepBadge: document.getElementById("sleep-badge"),
     btnSearchToggle: document.getElementById("btn-search-toggle"),
     btnRefresh: document.getElementById("btn-refresh"),
@@ -322,6 +323,16 @@
       const ep = String(data?.endpoint || "").trim().replace(/\/+$/, "");
       if (ep.startsWith("http")) {
         state.autoTunnelEndpoint = ep;
+        // 실제 헬스체크 후 상단에 🛡 무광고 배지 표시
+        fetch(`${ep}/api/health`, { cache: "no-store" })
+          .then((r) => (r.ok ? r.json() : null))
+          .then((h) => {
+            if (h && h.ok && el.adfreeStatusBadge) {
+              el.adfreeStatusBadge.textContent = "🛡 무광고";
+              el.adfreeStatusBadge.classList.remove("hidden");
+            }
+          })
+          .catch(() => {});
         return ep;
       }
     } catch {}
@@ -344,7 +355,7 @@
 
     try {
       const ctrl = new AbortController();
-      const timer = setTimeout(() => ctrl.abort(), 10000);
+      const timer = setTimeout(() => ctrl.abort(), 18000);
       const res = await fetch(`${base}/api/stream?v=${encodeURIComponent(videoId)}&audio=${audioOnly ? 1 : 0}`, {
         signal: ctrl.signal,
       });
@@ -358,6 +369,7 @@
         muxedUrl: videoUrl,
         hlsUrl: d.hlsUrl || null,
         audioUrl,
+        qualityLabel: d.qualityLabel || "720p",
       };
     } catch {
       return null;
@@ -903,56 +915,79 @@
     el.relatedGrid.innerHTML = "";
 
     const token = ++state.videoToken;
+    stopAllMedia();
+    el.ytIframe.classList.add("hidden");
+    el.playerLoading.textContent = "🛡 무광고 스트림 불러오는 중...";
     el.playerLoading.classList.remove("hidden");
 
-    const [backendStream, detail] = await Promise.all([
-      apiFetchAdFreeBackendStream(video.videoId, state.audioOnly),
-      apiFetchStreamDetail(video.videoId),
-    ]);
-    if (token !== state.videoToken) return;
-
-    const merged = {
-      ...(detail || {}),
-      muxedUrl: backendStream?.muxedUrl || detail?.muxedUrl || null,
-      hlsUrl: backendStream?.hlsUrl || detail?.hlsUrl || null,
-      audioUrl: backendStream?.audioUrl || detail?.audioUrl || null,
-    };
-    state.selectedVideo._detail = merged;
-
-    if (detail) {
-      if (detail.title) {
-        el.watchTitle.textContent = detail.title;
-        el.miniTitle.textContent = detail.title;
+    // 1) 무광고 스트림 추출을 Piped 대기 없이 단독 최우선 실행 (안드로이드와 동일!)
+    const streamPromise = (async () => {
+      if (!state.useNativeStream && !state.audioOnly) {
+        activateEmbedPlayer(video.videoId);
+        return;
       }
-      if (detail.channelName) {
-        el.watchChannel.textContent = detail.channelName;
-        el.miniChannel.textContent = detail.channelName;
-      }
-      if (detail.channelAvatarUrl) setWatchChannelAvatar(detail.channelAvatarUrl);
-      el.watchMeta.textContent = [detail.viewCountText, detail.publishedTimeText].filter(Boolean).join(" · ");
-      el.watchDesc.textContent = detail.description || "설명이 없습니다.";
-      state.relatedVideos = detail.relatedVideos || [];
-      renderGrid(el.relatedGrid, state.relatedVideos, false);
-    }
-
-    let playedNative = false;
-    if (state.useNativeStream || state.audioOnly) {
-      playedNative = activateNativePlayer(merged, video);
-    }
-    if (!playedNative) {
-      activateEmbedPlayer(video.videoId);
-    }
-
-    if (state.relatedVideos.length < 4) {
-      const fallback = await apiFetchSearch(video.title.slice(0, 28));
+      const backendStream = await apiFetchAdFreeBackendStream(video.videoId, state.audioOnly);
       if (token !== state.videoToken) return;
-      const seen = new Set([video.videoId, ...state.relatedVideos.map((v) => v.videoId)]);
-      const extra = fallback.filter((v) => !seen.has(v.videoId)).slice(0, 12);
-      if (extra.length) {
-        state.relatedVideos.push(...extra);
-        renderGrid(el.relatedGrid, extra, true);
+
+      if (backendStream && (backendStream.muxedUrl || backendStream.audioUrl)) {
+        state.selectedVideo._detail = { ...(state.selectedVideo._detail || {}), ...backendStream };
+        const ok = activateNativePlayer(state.selectedVideo._detail, video);
+        if (ok) {
+          showOsd(`🛡 무광고 재생 (${backendStream.qualityLabel || "720p"})`);
+          return;
+        }
       }
-    }
+
+      // 무광고 서버가 꺼져 있거나 연결 실패 시, 몰래 광고 나오는 iframe으로 넘기지 않고 명확히 안내!
+      el.playerLoading.innerHTML = `
+        <div style="text-align:center; padding:12px;">
+          <div style="margin-bottom:8px;">무광고 스트림 서버에 연결할 수 없습니다</div>
+          <div style="font-size:11px; color:#9e9e9e; margin-bottom:10px;">맥에서 ./start_tunnel.sh 실행 중인지 확인해 주세요</div>
+          <button id="btn-retry-adfree" class="flat-accent-btn" style="margin-right:6px;">↻ 다시 시도</button>
+          <button id="btn-fallback-embed" class="flat-chip-btn">일반 플레이어로 열기</button>
+        </div>
+      `;
+      el.playerLoading.classList.remove("hidden");
+      document.getElementById("btn-retry-adfree")?.addEventListener("click", () => openVideo(video));
+      document.getElementById("btn-fallback-embed")?.addEventListener("click", () => {
+        activateEmbedPlayer(video.videoId);
+      });
+    })();
+
+    // 2) 영상 설명 및 관련 동영상은 별도로 비동기 로드 (재생 시작을 절대 지연시키지 않음)
+    const detailPromise = (async () => {
+      const detail = await apiFetchStreamDetail(video.videoId);
+      if (token !== state.videoToken) return;
+      if (detail) {
+        state.selectedVideo._detail = { ...detail, ...(state.selectedVideo._detail || {}) };
+        if (detail.title) {
+          el.watchTitle.textContent = detail.title;
+          el.miniTitle.textContent = detail.title;
+        }
+        if (detail.channelName) {
+          el.watchChannel.textContent = detail.channelName;
+          el.miniChannel.textContent = detail.channelName;
+        }
+        if (detail.channelAvatarUrl) setWatchChannelAvatar(detail.channelAvatarUrl);
+        el.watchMeta.textContent = [detail.viewCountText, detail.publishedTimeText].filter(Boolean).join(" · ");
+        el.watchDesc.textContent = detail.description || "설명이 없습니다.";
+        state.relatedVideos = detail.relatedVideos || [];
+        renderGrid(el.relatedGrid, state.relatedVideos, false);
+      }
+
+      if (state.relatedVideos.length < 4) {
+        const fallback = await apiFetchSearch(video.title.slice(0, 28));
+        if (token !== state.videoToken) return;
+        const seen = new Set([video.videoId, ...state.relatedVideos.map((v) => v.videoId)]);
+        const extra = fallback.filter((v) => !seen.has(v.videoId)).slice(0, 12);
+        if (extra.length) {
+          state.relatedVideos.push(...extra);
+          renderGrid(el.relatedGrid, extra, true);
+        }
+      }
+    })();
+
+    await Promise.all([streamPromise, detailPromise]);
   }
 
   function minimizeVideo() {
