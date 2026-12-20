@@ -355,7 +355,7 @@
 
     try {
       const ctrl = new AbortController();
-      const timer = setTimeout(() => ctrl.abort(), 18000);
+      const timer = setTimeout(() => ctrl.abort(), 45000);
       const res = await fetch(`${base}/api/stream?v=${encodeURIComponent(videoId)}&audio=${audioOnly ? 1 : 0}`, {
         signal: ctrl.signal,
       });
