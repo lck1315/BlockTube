@@ -17,6 +17,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from ..mac_titlebar import apply_dark_titlebar
 from ..models import (
     AccentPalette,
     AudioLanguageMode,
@@ -61,6 +62,10 @@ class SettingsDialog(QDialog):
         self.resize(660, 580)
         self._tab_buttons: list[QPushButton] = []
         self._build_ui()
+
+    def showEvent(self, event) -> None:
+        super().showEvent(event)
+        apply_dark_titlebar(self, "#121212")
 
     def _build_ui(self) -> None:
         root = QVBoxLayout(self)

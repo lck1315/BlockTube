@@ -27,6 +27,7 @@ from PySide6.QtWidgets import (
 )
 
 from ..extractor import YouTubeExtractor
+from ..mac_titlebar import apply_dark_titlebar
 from ..models import (
     AudioLanguageMode,
     LibraryViewMode,
@@ -121,6 +122,7 @@ class BlockTubeMainWindow(QMainWindow):
         self._rendered_cards: List[VideoCard] = []
         self._current_grid_cols: int = 0
         self._current_card_w: int = 0
+        self._mac_titlebar_applied: bool = False
 
         # 타이머
         self._osd_timer = QTimer(self)
@@ -592,6 +594,12 @@ class BlockTubeMainWindow(QMainWindow):
             return
         if self.main_stack.currentIndex() == 1:
             self.minimize_video()
+
+    def showEvent(self, event) -> None:
+        super().showEvent(event)
+        if not self._mac_titlebar_applied:
+            self._mac_titlebar_applied = True
+            apply_dark_titlebar(self, "#1E1E1E")
 
     def resizeEvent(self, event) -> None:
         super().resizeEvent(event)
