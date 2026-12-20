@@ -11,7 +11,7 @@
   <link rel="manifest" href="./manifest.json" />
   <link rel="icon" type="image/png" href="./icon.png" />
   <link rel="apple-touch-icon" href="./icon.png" />
-  <link rel="stylesheet" href="./style.css?v=20261220_14" />
+  <link rel="stylesheet" href="./style.css?v=20261220_15" />
 </head>
 <body data-accent="SIGNAL_ORANGE" data-font="NORMAL">
   <div id="app">
@@ -95,7 +95,9 @@
           <div class="player-control-bar">
             <div class="ctrl-group">
               <button id="btn-audio-only" class="flat-chip-btn">🎬 영상</button>
-              <button id="btn-audio-lang" class="flat-chip-btn" title="음성 언어 전환">음성: 한국어</button>
+              <button id="btn-quality" class="flat-chip-btn" title="영상 화질 선택">화질: 720p</button>
+              <button id="btn-audio-lang" class="flat-chip-btn" title="음성 언어 선택">음성: 한국어</button>
+              <button id="btn-caption" class="flat-chip-btn" title="자막 선택">자막: 끔</button>
               <button id="btn-repeat" class="flat-chip-btn">반복</button>
               <button id="btn-speed" class="flat-chip-btn">1.0x</button>
               <button id="btn-mode-toggle" class="flat-chip-btn">🛡 스트림</button>
@@ -203,6 +205,21 @@
     </div>
   </div>
 
-  <script src="./app.js?v=20261220_14"></script>
+    <!-- 10. 화질 / 음성 / 자막 2D 플랫 선택 시트 -->
+    <div id="picker-modal" class="modal-backdrop hidden">
+      <div class="picker-sheet" role="dialog" aria-modal="true">
+        <div class="sheet-header">
+          <div class="sheet-brand">
+            <span class="accent-dot"></span>
+            <span id="picker-title" class="sheet-title">선택</span>
+          </div>
+          <button id="btn-picker-close" class="flat-chip-btn">닫기</button>
+        </div>
+        <div class="flat-divider"></div>
+        <div id="picker-list" class="picker-list"></div>
+      </div>
+    </div>
+
+  <script src="./app.js?v=20261220_15"></script>
 </body>
 </html>

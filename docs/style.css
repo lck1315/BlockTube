@@ -865,6 +865,57 @@ button {
   gap: 6px;
 }
 
+/* 2D 플랫 화질/음성/자막 선택 시트 */
+.picker-sheet {
+  width: min(380px, 100%);
+  max-height: 75vh;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.picker-list {
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.picker-item {
+  width: 100%;
+  text-align: left;
+  background: var(--bg);
+  color: var(--text-sec);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 8px 10px;
+  font-size: calc(13px * var(--font-scale));
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.picker-item:hover {
+  border-color: var(--border-active);
+  color: var(--text);
+}
+.picker-item.active {
+  background: var(--primary-container);
+  border-color: var(--primary);
+  color: var(--text);
+}
+
+/* HTML5 비디오 자막 가독성 스타일 */
+video::cue {
+  background-color: rgba(18, 18, 18, 0.82);
+  color: #f2f2f2;
+  font-family: "Apple SD Gothic Neo", sans-serif;
+}
+
 @media (max-width: 540px) {
   .feed-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));

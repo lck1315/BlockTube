@@ -61,7 +61,10 @@
     defaultRate: 1.0,
     preferNativeStream: true,
     audioOnly: false,
+    maxQuality: 720, // 480 | 720 | 1080
     audioLanguage: "KOREAN", // KOREAN | ORIGINAL | ENGLISH
+    captionsEnabled: true,
+    captionLanguage: "ko", // ko | en | orig | off
     backgroundPlay: true,
     customBackendUrl: "",
   };
@@ -112,6 +115,7 @@
     isDualSync: false,
     invidiousApis: [...DEFAULT_INVIDIOUS_STREAM_APIS],
     mediaUnlocked: false,
+    captionBlobUrl: null,
   };
 
   state.activeTopic = state.settings.defaultTopic || "TRENDING";
@@ -150,7 +154,9 @@
     nativeAudio: document.getElementById("native-audio"),
     playerLoading: document.getElementById("player-loading"),
     btnAudioOnly: document.getElementById("btn-audio-only"),
+    btnQuality: document.getElementById("btn-quality"),
     btnAudioLang: document.getElementById("btn-audio-lang"),
+    btnCaption: document.getElementById("btn-caption"),
     btnRepeat: document.getElementById("btn-repeat"),
     btnSpeed: document.getElementById("btn-speed"),
     btnModeToggle: document.getElementById("btn-mode-toggle"),
@@ -185,6 +191,10 @@
     settingsModal: document.getElementById("settings-modal"),
     btnSettingsClose: document.getElementById("btn-settings-close"),
     settingsBody: document.getElementById("settings-body"),
+    pickerModal: document.getElementById("picker-modal"),
+    pickerTitle: document.getElementById("picker-title"),
+    pickerList: document.getElementById("picker-list"),
+    btnPickerClose: document.getElementById("btn-picker-close"),
   };
 
   function showOsd(msg) {
@@ -497,32 +507,66 @@
           .filter((f) => String(f.type || "").includes("video/mp4") && f.url)
           .sort((a, b) => parseInt(b.resolution || "0", 10) - parseInt(a.resolution || "0", 10));
 
-        // 2) 분리 DASH H.264 MP4 비디오 (720p 우선, 없으면 480p/360p)
-        const avcVideos = adaptive
-          .filter((f) => {
-            const t = String(f.type || "");
-            return t.includes("video/mp4") && t.includes("avc1") && f.url;
-          })
-          .map((f) => ({
-            ...f,
-            height: parseInt(String(f.resolution || "0").replace(/\D/g, ""), 10) || 0,
-          }))
-          .filter((f) => f.height > 0 && f.height <= 720)
+        // 2) 분리 DASH H.264 MP4 비디오 목록 전체 수집 (화질 전환용)
+        const maxH = Number(state.settings.maxQuality) || 720;
+        const avcByHeight = new Map();
+        for (const f of adaptive) {
+          const t = String(f.type || "");
+          if (!t.includes("video/mp4") || !t.includes("avc1") || !f.url) continue;
+          const height = parseInt(String(f.resolution || "0").replace(/\D/g, ""), 10) || 0;
+          if (height <= 0) continue;
+          const br = parseInt(f.bitrate || "0", 10);
+          const prev = avcByHeight.get(height);
+          if (!prev || br > prev.bitrate) {
+            avcByHeight.set(height, {
+              height,
+              bitrate: br,
+              label: `${height}p`,
+              url: toProxiedStreamUrl(f.url, base),
+              isMuxed: false,
+            });
+          }
+        }
+        const videoTracks = Array.from(avcByHeight.values())
+          .filter((v) => v.url)
           .sort((a, b) => b.height - a.height);
+
+        const chosenMuxed = muxedMp4[0] || null;
+        const preferredDash =
+          videoTracks.find((v) => v.height <= maxH) ||
+          videoTracks[videoTracks.length - 1] ||
+          null;
 
         // 3) AAC M4A 오디오 — xtags 언어 분석으로 한국어/원어 최우선 선택 (외국어 더빙 방지!)
         const aacAudios = adaptive
           .filter((f) => String(f.type || "").includes("audio/mp4") && f.url)
           .sort((a, b) => parseInt(b.bitrate || "0", 10) - parseInt(a.bitrate || "0", 10));
 
-        const chosenMuxed = muxedMp4[0] || null;
-        const chosenVideo = avcVideos[0] || null;
         const { chosen: chosenAudio, tracks: audioTracks } = pickPreferredAudioTrack(aacAudios, base);
 
-        const muxedUrl = chosenMuxed
-          ? toProxiedStreamUrl(chosenMuxed.url, base)
-          : (chosenVideo ? toProxiedStreamUrl(chosenVideo.url, base) : null);
+        // 4) 자막 (WebVTT) 목록 수집
+        const rawCaptions = Array.isArray(d.captions) ? d.captions : [];
+        const captions = rawCaptions
+          .map((c) => {
+            if (!c || !c.url) return null;
+            const code = String(c.language_code || "").toLowerCase();
+            const shortCode = code.split("-")[0];
+            const isAuto = String(c.label || "").toLowerCase().includes("auto-generated");
+            return {
+              label: c.label || code || "자막",
+              languageCode: code,
+              shortCode,
+              isAuto,
+              url: toProxiedStreamUrl(c.url, base),
+            };
+          })
+          .filter((c) => c && c.url);
+
+        const muxedUrl = preferredDash
+          ? preferredDash.url
+          : (chosenMuxed ? toProxiedStreamUrl(chosenMuxed.url, base) : null);
         const audioUrl = chosenAudio ? chosenAudio.url : null;
+        const isMuxed = !preferredDash && Boolean(chosenMuxed);
 
         if (!muxedUrl && !audioUrl) continue;
 
@@ -546,14 +590,17 @@
           : [];
 
         return {
-          isMuxed: Boolean(chosenMuxed),
+          isMuxed,
           muxedUrl,
           audioUrl,
+          videoTracks,
           audioTracks,
+          captions,
+          selectedCaption: pickPreferredCaption(captions),
           selectedAudioLabel: chosenAudio?.label || "원어",
-          qualityLabel: chosenMuxed
-            ? `${chosenMuxed.resolution || "MP4"}`
-            : `${chosenVideo?.height || 720}p · H.264`,
+          qualityLabel: preferredDash
+            ? preferredDash.label
+            : (chosenMuxed ? `${chosenMuxed.resolution || "MP4"}` : "자동"),
           title: d.title || "",
           channelName: d.author || "",
           channelAvatarUrl: Array.isArray(d.authorThumbnails) && d.authorThumbnails.length
@@ -1023,6 +1070,7 @@
     el.nativeVideo.pause();
     el.nativeVideo.removeAttribute("src");
     el.nativeVideo.load();
+    applyCaptionTrack(null);
     el.nativeAudio.pause();
     el.nativeAudio.removeAttribute("src");
     el.nativeAudio.load();
@@ -1047,11 +1095,60 @@
     el.btnToggleFav.classList.toggle("active", fav);
   }
 
+  function pickPreferredCaption(captions) {
+    if (!state.settings.captionsEnabled || !captions || !captions.length) return null;
+    const pref = state.settings.captionLanguage || "ko";
+    const findByCode = (code) =>
+      captions.find((c) => c.shortCode === code && !c.isAuto) ||
+      captions.find((c) => c.shortCode === code) ||
+      null;
+    if (pref === "ko") return findByCode("ko") || findByCode("en") || captions[0];
+    if (pref === "en") return findByCode("en") || findByCode("ko") || captions[0];
+    return captions.find((c) => !c.isAuto) || captions[0];
+  }
+
+  async function applyCaptionTrack(caption) {
+    // 기존 <track> 제거 및 Blob 해제
+    el.nativeVideo.querySelectorAll("track").forEach((t) => t.remove());
+    if (state.captionBlobUrl) {
+      URL.revokeObjectURL(state.captionBlobUrl);
+      state.captionBlobUrl = null;
+    }
+    if (!caption || !caption.url) {
+      for (const tt of el.nativeVideo.textTracks || []) tt.mode = "disabled";
+      return;
+    }
+    try {
+      const res = await fetch(caption.url);
+      if (!res.ok) return;
+      const vttText = await res.text();
+      const blob = new Blob([vttText], { type: "text/vtt;charset=utf-8" });
+      const blobUrl = URL.createObjectURL(blob);
+      state.captionBlobUrl = blobUrl;
+
+      const track = document.createElement("track");
+      track.kind = "subtitles";
+      track.label = caption.label;
+      track.srclang = caption.shortCode || "ko";
+      track.src = blobUrl;
+      track.default = true;
+      el.nativeVideo.appendChild(track);
+      track.track.mode = "showing";
+    } catch {}
+  }
+
   function updatePlayerControlsUI() {
     el.btnAudioOnly.textContent = state.audioOnly ? "🎧 오디오" : "🎬 영상";
     el.btnAudioOnly.classList.toggle("active", state.audioOnly);
-    const audioLabel = state.selectedVideo?._detail?.selectedAudioLabel || "한국어";
+    const detail = state.selectedVideo?._detail;
+    if (el.btnQuality) el.btnQuality.textContent = `화질: ${detail?.qualityLabel || `${state.settings.maxQuality || 720}p`}`;
+    const audioLabel = detail?.selectedAudioLabel || "한국어";
     if (el.btnAudioLang) el.btnAudioLang.textContent = `음성: ${audioLabel}`;
+    const cap = detail?.selectedCaption;
+    if (el.btnCaption) {
+      el.btnCaption.textContent = cap ? `자막: ${cap.label}` : "자막: 끔";
+      el.btnCaption.classList.toggle("active", Boolean(cap));
+    }
     el.btnRepeat.textContent = state.repeatOne ? "🔁 반복" : "반복";
     el.btnRepeat.classList.toggle("active", state.repeatOne);
     el.btnSpeed.textContent = `${state.playbackRate}x`;
@@ -1116,9 +1213,9 @@
 
       el.nativeVideo.play().catch(() => {});
       el.nativeAudio.play().catch(() => {
-        // 모바일 브라우저가 비동기 오디오 자동재생을 막은 경우 비디오도 일시정지해 사용자가 ▶ 버튼 클릭 시 소리+영상 동시 시작!
         el.nativeVideo.pause();
       });
+      applyCaptionTrack(detail.selectedCaption || null);
       return true;
     }
 
@@ -1131,6 +1228,7 @@
       el.nativeVideo.playbackRate = state.playbackRate;
       el.nativeVideo.loop = state.repeatOne;
       el.nativeVideo.play().catch(() => {});
+      applyCaptionTrack(detail.selectedCaption || null);
       return true;
     }
     return false;
@@ -1362,13 +1460,25 @@
         <div class="setting-box"><div class="setting-row"><div><div class="setting-title">🎧 오디오 전용 모드</div><div class="setting-sub">동영상 없이 소리만 스트리밍 (백엔드/스트림 지원 시)</div></div><button id="st-audio" class="topic-pill ${state.settings.audioOnly ? "active" : ""}">${state.settings.audioOnly ? "ON" : "OFF"}</button></div></div>
         <div class="setting-box"><div class="setting-row"><div><div class="setting-title">🛡 무광고 직접 스트림 우선</div><div class="setting-sub">안드로이드 방식 순수 스트림을 최우선 사용</div></div><button id="st-native" class="topic-pill ${state.settings.preferNativeStream ? "active" : ""}">${state.settings.preferNativeStream ? "ON" : "OFF"}</button></div></div>
         <div class="setting-box"><div class="setting-row"><div><div class="setting-title">미니 플레이어 유지</div><div class="setting-sub">피드 복귀 시 하단 미니 플레이어 유지</div></div><button id="st-bg" class="topic-pill ${state.settings.backgroundPlay ? "active" : ""}">${state.settings.backgroundPlay ? "ON" : "OFF"}</button></div></div>
+        <div class="setting-box"><div class="setting-title">선호 최대 화질</div><div class="chip-group" id="st-qual"></div></div>
         <div class="setting-box"><div class="setting-title">기본 음성 언어</div><div class="chip-group" id="st-alang"></div></div>
+        <div class="setting-box"><div class="setting-row"><div><div class="setting-title">자막 자동 표시</div><div class="setting-sub">영상 재생 시 선호 자막을 자동으로 켭니다</div></div><button id="st-cap-on" class="topic-pill ${state.settings.captionsEnabled ? "active" : ""}">${state.settings.captionsEnabled ? "ON" : "OFF"}</button></div></div>
+        <div class="setting-box"><div class="setting-title">선호 자막 언어</div><div class="chip-group" id="st-clang"></div></div>
         <div class="setting-box"><div class="setting-title">글자 크기</div><div class="chip-group" id="st-font"></div></div>
         <div class="setting-box"><div class="setting-title">기본 재생 속도</div><div class="chip-group" id="st-rate"></div></div>
       `;
       document.getElementById("st-audio").onclick = () => { state.settings.audioOnly = !state.settings.audioOnly; state.audioOnly = state.settings.audioOnly; saveSettings(); renderSettingsTab(); };
       document.getElementById("st-native").onclick = () => { state.settings.preferNativeStream = !state.settings.preferNativeStream; state.useNativeStream = state.settings.preferNativeStream; saveSettings(); renderSettingsTab(); };
       document.getElementById("st-bg").onclick = () => { state.settings.backgroundPlay = !state.settings.backgroundPlay; saveSettings(); renderSettingsTab(); };
+      document.getElementById("st-cap-on").onclick = () => { state.settings.captionsEnabled = !state.settings.captionsEnabled; saveSettings(); renderSettingsTab(); };
+      const qg = document.getElementById("st-qual");
+      [[480, "480p"], [720, "720p"], [1080, "1080p"]].forEach(([v, l]) => {
+        const b = document.createElement("button");
+        b.className = `flat-chip-btn ${Number(state.settings.maxQuality || 720) === v ? "active" : ""}`;
+        b.textContent = l;
+        b.onclick = () => { state.settings.maxQuality = v; saveSettings(); renderSettingsTab(); };
+        qg.appendChild(b);
+      });
       const alg = document.getElementById("st-alang");
       [["KOREAN", "한국어 우선"], ["ORIGINAL", "원어 (기본)"], ["ENGLISH", "영어 우선"]].forEach(([v, l]) => {
         const b = document.createElement("button");
@@ -1376,6 +1486,14 @@
         b.textContent = l;
         b.onclick = () => { state.settings.audioLanguage = v; saveSettings(); renderSettingsTab(); };
         alg.appendChild(b);
+      });
+      const clg = document.getElementById("st-clang");
+      [["ko", "한국어 우선"], ["en", "영어 우선"], ["orig", "원어"]].forEach(([v, l]) => {
+        const b = document.createElement("button");
+        b.className = `flat-chip-btn ${(state.settings.captionLanguage || "ko") === v ? "active" : ""}`;
+        b.textContent = l;
+        b.onclick = () => { state.settings.captionLanguage = v; saveSettings(); renderSettingsTab(); };
+        clg.appendChild(b);
       });
       const fg = document.getElementById("st-font");
       [["NORMAL", "보통"], ["LARGE", "크게"], ["XLARGE", "아주 크게"]].forEach(([v, l]) => {
@@ -1586,35 +1704,120 @@
     }
   });
 
+  function openPickerModal(title, options) {
+    el.pickerTitle.textContent = title;
+    el.pickerList.innerHTML = "";
+    for (const opt of options) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = `picker-item ${opt.active ? "active" : ""}`;
+      btn.innerHTML = `<span></span><span>${opt.active ? "✓" : ""}</span>`;
+      btn.querySelector("span").textContent = opt.label;
+      btn.onclick = () => {
+        el.pickerModal.classList.add("hidden");
+        opt.onSelect();
+      };
+      el.pickerList.appendChild(btn);
+    }
+    el.pickerModal.classList.remove("hidden");
+  }
+
+  el.btnPickerClose?.addEventListener("click", () => el.pickerModal.classList.add("hidden"));
+  el.pickerModal?.addEventListener("click", (e) => {
+    if (e.target === el.pickerModal) el.pickerModal.classList.add("hidden");
+  });
+
+  // 화질 선택 시트
+  el.btnQuality?.addEventListener("click", () => {
+    const detail = state.selectedVideo?._detail;
+    const tracks = detail?.videoTracks || [];
+    if (!tracks.length) {
+      showOsd("사용 가능한 화질 목록이 없습니다");
+      return;
+    }
+    openPickerModal(
+      "영상 화질 선택",
+      tracks.map((t) => ({
+        label: t.label,
+        active: detail.muxedUrl === t.url,
+        onSelect: () => {
+          const curTime = el.nativeVideo.currentTime || 0;
+          const wasPlaying = !el.nativeVideo.paused;
+          detail.muxedUrl = t.url;
+          detail.isMuxed = t.isMuxed;
+          detail.qualityLabel = t.label;
+          el.nativeVideo.src = t.url;
+          el.nativeVideo.currentTime = curTime;
+          if (wasPlaying) {
+            el.nativeVideo.play().catch(() => {});
+            if (state.isDualSync) {
+              el.nativeAudio.currentTime = curTime;
+              el.nativeAudio.play().catch(() => {});
+            }
+          }
+          updatePlayerControlsUI();
+          showOsd(`화질: ${t.label}`);
+        },
+      }))
+    );
+  });
+
+  // 음성 언어 선택 시트
   el.btnAudioLang?.addEventListener("click", () => {
     const detail = state.selectedVideo?._detail;
     const tracks = detail?.audioTracks || [];
-    if (tracks.length > 1) {
-      const curIdx = Math.max(0, tracks.findIndex((t) => t.url === detail.audioUrl));
-      const nxt = tracks[(curIdx + 1) % tracks.length];
-      const curTime = el.nativeVideo.currentTime || el.nativeAudio.currentTime || 0;
-      detail.audioUrl = nxt.url;
-      detail.selectedAudioLabel = nxt.label;
-      if (state.audioOnly) {
-        el.nativeAudio.src = nxt.url;
-        el.nativeAudio.currentTime = curTime;
-        el.nativeAudio.play().catch(() => {});
-      } else {
-        el.nativeAudio.src = nxt.url;
-        el.nativeAudio.currentTime = curTime;
-        if (!el.nativeVideo.paused) el.nativeAudio.play().catch(() => {});
-      }
-      updatePlayerControlsUI();
-      showOsd(`음성: ${nxt.label}`);
-    } else {
-      const modes = ["KOREAN", "ORIGINAL", "ENGLISH"];
-      const labels = { KOREAN: "한국어 우선", ORIGINAL: "원어(기본)", ENGLISH: "영어 우선" };
-      const cur = state.settings.audioLanguage || "KOREAN";
-      const nxt = modes[(modes.indexOf(cur) + 1) % modes.length];
-      state.settings.audioLanguage = nxt;
-      saveSettings();
-      showOsd(`기본 음성: ${labels[nxt]}`);
+    if (!tracks.length) {
+      showOsd("음성 트랙 정보가 없습니다");
+      return;
     }
+    openPickerModal(
+      "음성 언어 선택",
+      tracks.map((t) => ({
+        label: t.label,
+        active: detail.audioUrl === t.url,
+        onSelect: () => {
+          const curTime = el.nativeVideo.currentTime || el.nativeAudio.currentTime || 0;
+          detail.audioUrl = t.url;
+          detail.selectedAudioLabel = t.label;
+          el.nativeAudio.src = t.url;
+          el.nativeAudio.currentTime = curTime;
+          if (state.audioOnly || !el.nativeVideo.paused) {
+            el.nativeAudio.play().catch(() => {});
+          }
+          updatePlayerControlsUI();
+          showOsd(`음성: ${t.label}`);
+        },
+      }))
+    );
+  });
+
+  // 자막 선택 시트
+  el.btnCaption?.addEventListener("click", () => {
+    const detail = state.selectedVideo?._detail;
+    const caps = detail?.captions || [];
+    const options = [
+      {
+        label: "자막 끄기",
+        active: !detail?.selectedCaption,
+        onSelect: () => {
+          if (detail) detail.selectedCaption = null;
+          applyCaptionTrack(null);
+          updatePlayerControlsUI();
+          showOsd("자막 끔");
+        },
+      },
+      ...caps.map((c) => ({
+        label: c.label,
+        active: detail?.selectedCaption?.url === c.url,
+        onSelect: () => {
+          if (detail) detail.selectedCaption = c;
+          applyCaptionTrack(c);
+          updatePlayerControlsUI();
+          showOsd(`자막: ${c.label}`);
+        },
+      })),
+    ];
+    openPickerModal("자막 선택", options);
   });
 
   el.btnRepeat.addEventListener("click", () => {
@@ -1725,7 +1928,8 @@
       return;
     }
     if (e.key === "Escape") {
-      if (!el.settingsModal.classList.contains("hidden")) { el.settingsModal.classList.add("hidden"); updateBarsUI(); }
+      if (el.pickerModal && !el.pickerModal.classList.contains("hidden")) { el.pickerModal.classList.add("hidden"); }
+      else if (!el.settingsModal.classList.contains("hidden")) { el.settingsModal.classList.add("hidden"); updateBarsUI(); }
       else if (!el.searchBar.classList.contains("hidden")) { el.searchBar.classList.add("hidden"); hideSuggestions(); updateBarsUI(); }
       else if (!el.watchView.classList.contains("hidden")) minimizeVideo();
     }
