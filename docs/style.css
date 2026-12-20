@@ -1,20 +1,18 @@
+/* Android BlockTube Color.kt + MainScreen.kt 1:1 2D 플랫 다크 스타일 */
 :root {
-  --bg: #0f0f0f;
-  --surface: #181818;
-  --elevated: #272727;
-  --hover: #3f3f3f;
-  --border: #2a2a2a;
+  --bg: #121212;
+  --surface: #1e1e1e;
+  --elevated: #262626;
+  --border: #333333;
   --border-active: #4a4a4a;
-  --text: #f1f1f1;
-  --text-sec: #aaaaaa;
-  --text-muted: #717171;
   --primary: #ff5a1f;
   --primary-container: #3d1a0c;
-  --yt-red: #ff0000;
+  --text: #f2f2f2;
+  --text-sec: #9e9e9e;
+  --text-muted: #6e6e6e;
   --success: #30d158;
   --font-scale: 1;
-  --header-h: 56px;
-  --sidebar-w: 216px;
+  --bottom-h: 46px;
 }
 
 body[data-accent="INDIGO"] {
@@ -40,12 +38,12 @@ body[data-font="XLARGE"] {
 html, body {
   background: var(--bg);
   color: var(--text);
-  font-family: "Apple SD Gothic Neo", "Roboto", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-  font-size: calc(14px * var(--font-scale));
-  line-height: 1.45;
-  min-height: 100%;
+  font-family: "Apple SD Gothic Neo", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  font-size: calc(13px * var(--font-scale));
+  line-height: 1.4;
   width: 100%;
   max-width: 100%;
+  min-height: 100%;
   overflow-x: clip;
   touch-action: manipulation;
   -webkit-font-smoothing: antialiased;
@@ -54,7 +52,10 @@ html, body {
 #app {
   width: 100%;
   max-width: 100%;
+  min-height: 100vh;
   overflow-x: clip;
+  display: flex;
+  flex-direction: column;
 }
 
 .hidden {
@@ -67,156 +68,198 @@ button {
   color: inherit;
 }
 
-/* =========================================================================
-   1. YouTube 동일 상단 헤더 (56px)
-   ========================================================================= */
-.yt-header {
-  position: sticky;
-  top: 0;
-  z-index: 50;
-  height: calc(var(--header-h) + env(safe-area-inset-top, 0px));
-  padding: env(safe-area-inset-top, 0px) 16px 0;
-  background: rgba(15, 15, 15, 0.96);
-  backdrop-filter: blur(10px);
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
+.svg-16 { width: 16px; height: 16px; display: block; flex-shrink: 0; }
+.svg-15 { width: 15px; height: 15px; display: block; flex-shrink: 0; }
+
+.accent-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--primary);
+  display: inline-block;
+  flex-shrink: 0;
+  cursor: pointer;
 }
 
-.header-left {
+.accent-label {
+  color: var(--primary);
+  font-size: calc(12px * var(--font-scale));
+  font-weight: 600;
+}
+
+.muted-label {
+  color: var(--text-muted);
+  font-size: calc(11px * var(--font-scale));
+}
+
+.flat-divider {
+  height: 1px;
+  background: var(--border);
+  width: 100%;
+}
+
+/* =========================================================================
+   1. Android TopicFeedBar (44px)
+   ========================================================================= */
+.topic-bar {
+  position: sticky;
+  top: 0;
+  z-index: 40;
+  background: var(--bg);
+  border-bottom: 1px solid var(--border);
+  padding: calc(6px + env(safe-area-inset-top, 0px)) 8px 6px;
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 6px;
+  width: 100%;
+}
+
+.topic-scroll {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+}
+.topic-scroll::-webkit-scrollbar { display: none; }
+
+.topic-bar-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
   flex-shrink: 0;
 }
 
-.icon-circle-btn {
-  width: 40px;
-  height: 40px;
-  border-radius: 50%;
-  border: none;
-  background: transparent;
+.topic-pill {
+  background: var(--surface);
+  color: var(--text-sec);
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  padding: 5px 10px;
+  font-size: calc(12px * var(--font-scale));
+  font-weight: 600;
+  white-space: nowrap;
+}
+.topic-pill:hover {
+  border-color: var(--border-active);
   color: var(--text);
-  font-size: 18px;
+}
+.topic-pill.active {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: var(--text);
+}
+
+.flat-icon-btn {
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 6px 8px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  transition: background-color 0.15s ease;
+  font-size: 13px;
+  line-height: 1;
 }
-.icon-circle-btn:hover {
-  background: var(--elevated);
+.flat-icon-btn:hover {
+  border-color: var(--border-active);
+}
+.flat-icon-btn.active {
+  background: var(--primary);
+  border-color: var(--primary);
 }
 
-.brand {
-  display: inline-flex;
+.flat-chip-btn {
+  background: var(--surface);
+  color: var(--text-sec);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 5px 9px;
+  font-size: calc(12px * var(--font-scale));
+  font-weight: 600;
+  white-space: nowrap;
+}
+.flat-chip-btn:hover {
+  border-color: var(--border-active);
+  color: var(--text);
+}
+.flat-chip-btn.active {
+  background: var(--primary-container);
+  border-color: var(--primary);
+  color: var(--primary);
+}
+
+.flat-accent-btn {
+  background: var(--primary);
+  color: #fff;
+  border: 1px solid var(--primary);
+  border-radius: 4px;
+  padding: 6px 12px;
+  font-size: calc(12px * var(--font-scale));
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.flat-link-btn {
+  background: transparent;
+  border: none;
+  color: var(--text-sec);
+  font-size: calc(12px * var(--font-scale));
+}
+
+.sleep-badge {
+  background: var(--primary-container);
+  border: 1px solid var(--primary);
+  border-radius: 3px;
+  color: var(--text);
+  font-size: 11px;
+  font-weight: 600;
+  padding: 3px 5px;
+}
+
+/* =========================================================================
+   2. 인라인 검색 바 & 서브 스트립
+   ========================================================================= */
+.inline-search-bar {
+  position: relative;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+  padding: 6px 8px;
+}
+
+.inline-search-form {
+  display: flex;
   align-items: center;
   gap: 6px;
-  cursor: pointer;
-  user-select: none;
-}
-
-.yt-logo-badge {
-  width: 28px;
-  height: 20px;
-  border-radius: 6px;
-  background: var(--yt-red);
-  color: #fff;
-  font-size: 10px;
-  font-weight: 700;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.brand-title {
-  font-weight: 700;
-  font-size: calc(17px * var(--font-scale));
-  letter-spacing: -0.02em;
-}
-
-.brand-region {
-  font-size: 10px;
-  color: var(--text-sec);
-  align-self: flex-start;
-  margin-top: 2px;
-}
-
-/* 중앙 상시 검색창 + 연관 검색어 드롭다운 */
-.header-center {
-  position: relative;
-  flex: 1;
-  max-width: 600px;
+  max-width: 820px;
   margin: 0 auto;
 }
 
-.yt-search-form {
-  display: flex;
-  align-items: center;
-  width: 100%;
-  height: 40px;
-}
-
-.yt-search-input-wrap {
+.inline-search-form input, .flat-input {
   flex: 1;
-  height: 100%;
-  display: flex;
-  align-items: center;
-  background: #121212;
-  border: 1px solid #303030;
-  border-right: none;
-  border-radius: 20px 0 0 20px;
-  padding: 0 12px 0 16px;
-}
-.yt-search-input-wrap:focus-within {
-  border-color: #1c62b9;
-}
-
-.yt-search-input-wrap input {
-  flex: 1;
-  background: transparent;
-  border: none;
-  color: var(--text);
-  font-size: calc(14px * var(--font-scale));
-  outline: none;
   min-width: 0;
-}
-
-.search-clear-btn {
-  border: none;
-  background: transparent;
-  color: var(--text-sec);
-  font-size: 14px;
-  padding: 4px 6px;
-}
-
-.yt-search-submit {
-  width: 60px;
-  height: 100%;
-  background: #222222;
-  border: 1px solid #303030;
-  border-radius: 0 20px 20px 0;
+  background: var(--bg);
   color: var(--text);
-  font-size: 15px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 6px 9px;
+  font-size: calc(13px * var(--font-scale));
+  outline: none;
 }
-.yt-search-submit:hover {
-  background: var(--elevated);
+.inline-search-form input:focus, .flat-input:focus {
+  border-color: var(--primary);
 }
 
 .search-suggestions {
-  position: absolute;
-  top: 44px;
-  left: 0;
-  right: 60px;
-  background: #212121;
-  border: 1px solid #303030;
-  border-radius: 12px;
-  padding: 6px 0;
-  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.55);
-  z-index: 60;
+  max-width: 820px;
+  margin: 4px auto 0;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 4px;
   overflow: hidden;
 }
 
@@ -225,255 +268,74 @@ button {
   text-align: left;
   background: transparent;
   border: none;
+  border-bottom: 1px solid var(--border);
   color: var(--text);
-  padding: 8px 16px;
-  font-size: calc(13px * var(--font-scale));
-  display: flex;
-  align-items: center;
-  gap: 12px;
-}
-.suggestion-item:hover {
-  background: #383838;
-}
-
-.header-right {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  flex-shrink: 0;
-}
-
-.sleep-badge {
-  color: var(--primary);
-  font-weight: 700;
+  padding: 8px 10px;
   font-size: calc(12px * var(--font-scale));
-  padding: 0 6px;
+}
+.suggestion-item:last-child { border-bottom: none; }
+.suggestion-item:hover { background: var(--elevated); }
+
+.sub-strip {
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+  padding: 5px 8px;
 }
 
-/* =========================================================================
-   2. YouTube 좌측 사이드바 + 우측 메인 컬럼
-   ========================================================================= */
-.yt-shell {
-  display: flex;
-  min-height: calc(100vh - var(--header-h));
-}
-
-.yt-sidebar {
-  position: sticky;
-  top: var(--header-h);
-  height: calc(100vh - var(--header-h));
-  width: var(--sidebar-w);
-  flex-shrink: 0;
-  background: var(--bg);
-  padding: 10px 10px 24px;
-  overflow-y: auto;
-  scrollbar-width: thin;
-}
-
-body.sidebar-collapsed .yt-sidebar {
-  width: 72px;
-  padding: 10px 4px;
-}
-body.sidebar-collapsed .sidebar-heading,
-body.sidebar-collapsed .sidebar-divider {
-  display: none;
-}
-body.sidebar-collapsed .sidebar-item {
-  flex-direction: column;
-  justify-content: center;
-  gap: 4px;
-  padding: 12px 4px;
-}
-body.sidebar-collapsed .side-label {
-  font-size: 10px;
-}
-
-.sidebar-group {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.sidebar-heading {
-  font-size: 13px;
-  font-weight: 700;
-  color: var(--text);
-  padding: 8px 12px 4px;
-}
-
-.sidebar-divider {
-  height: 1px;
-  background: var(--border);
-  margin: 10px 4px;
-}
-
-.sidebar-item {
-  width: 100%;
-  background: transparent;
-  border: none;
-  border-radius: 10px;
-  padding: 9px 12px;
-  display: flex;
-  align-items: center;
-  gap: 16px;
-  color: var(--text);
-  font-size: calc(13px * var(--font-scale));
-  text-align: left;
-}
-.sidebar-item:hover {
-  background: var(--elevated);
-}
-.sidebar-item.active {
-  background: var(--elevated);
-  font-weight: 700;
-}
-.side-icon {
-  font-size: 17px;
-  line-height: 1;
-}
-
-.yt-main-column {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-}
-
-/* YouTube 상단 카테고리 칩 바 */
-.chip-bar-wrap {
-  position: sticky;
-  top: var(--header-h);
-  z-index: 30;
-  background: rgba(15, 15, 15, 0.96);
-  backdrop-filter: blur(8px);
-  padding: 10px 20px;
-}
-
-.topic-nav {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  overflow-x: auto;
-  scrollbar-width: none;
-}
-.topic-nav::-webkit-scrollbar { display: none; }
-
-.pill-btn {
-  background: var(--elevated);
-  color: var(--text);
-  border: none;
-  border-radius: 8px;
-  padding: 7px 14px;
-  font-size: calc(13px * var(--font-scale));
-  font-weight: 500;
-  white-space: nowrap;
-  transition: background-color 0.15s ease;
-}
-.pill-btn:hover {
-  background: var(--hover);
-}
-.pill-btn.active {
-  background: #f1f1f1;
-  color: #0f0f0f;
-  font-weight: 700;
-}
-
-.sub-bar {
-  padding: 6px 20px 10px;
-}
-
-.genre-list {
-  display: flex;
-  gap: 8px;
-  overflow-x: auto;
-  scrollbar-width: none;
-}
-.genre-list::-webkit-scrollbar { display: none; }
-
-.context-bar {
+.context-strip {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  border-bottom: 1px solid var(--border);
-}
-
-.chip-btn {
-  background: var(--elevated);
-  color: var(--text);
-  border: none;
-  border-radius: 8px;
-  padding: 6px 12px;
-  font-size: calc(12px * var(--font-scale));
-  white-space: nowrap;
-}
-.chip-btn:hover {
-  background: var(--hover);
-}
-.chip-btn.active {
-  background: var(--primary);
-  color: #fff;
-  font-weight: 600;
-}
-
-.accent-btn {
-  background: var(--primary);
-  color: #fff;
-  border: none;
-  border-radius: 18px;
-  padding: 7px 14px;
-  font-size: calc(12px * var(--font-scale));
-  font-weight: 600;
-  white-space: nowrap;
-}
-
-.accent-text {
-  color: var(--primary);
-  font-weight: 600;
 }
 
 /* =========================================================================
-   3. YouTube 보더리스 홈 피드 그리드
+   3. 메인 피드 그리드 (Android YouTubeGridCard 1:1)
    ========================================================================= */
 .main-content {
   flex: 1;
-  padding: 12px 20px 32px;
   width: 100%;
-  max-width: 100%;
-  min-height: 72vh;
+  max-width: 1380px;
+  margin: 0 auto;
+  min-height: 75vh;
+  padding-bottom: calc(var(--bottom-h) + 16px + env(safe-area-inset-bottom, 0px));
+}
+
+.feed-view {
+  padding: 8px;
 }
 
 .feed-status {
   text-align: center;
   color: var(--text-sec);
-  padding: 56px 16px;
+  padding: 48px 14px;
   white-space: pre-line;
 }
 
 .feed-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(290px, 1fr));
-  gap: 24px 16px;
+  grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
+  gap: 8px;
 }
 
 .video-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  overflow: hidden;
   cursor: pointer;
   display: flex;
   flex-direction: column;
-  gap: 10px;
+}
+.video-card:hover {
+  background: var(--elevated);
+  border-color: var(--primary);
 }
 
 .thumb-wrap {
   position: relative;
   width: 100%;
   aspect-ratio: 16 / 9;
-  background: #1c1c1c;
-  border-radius: 12px;
-  overflow: hidden;
-  transition: border-radius 0.18s ease;
-}
-
-.video-card:hover .thumb-wrap {
-  border-radius: 0px;
+  background: #000;
 }
 
 .thumb-wrap img {
@@ -485,40 +347,37 @@ body.sidebar-collapsed .side-label {
 
 .duration-badge {
   position: absolute;
-  right: 8px;
-  bottom: 8px;
-  background: rgba(0, 0, 0, 0.82);
-  color: #fff;
-  font-size: 12px;
+  right: 4px;
+  bottom: 4px;
+  background: rgba(0, 0, 0, 0.85);
+  color: var(--text);
+  font-size: 11px;
   font-weight: 600;
-  padding: 2px 6px;
-  border-radius: 4px;
+  padding: 1px 5px;
+  border-radius: 3px;
 }
 
 .card-body {
   display: flex;
   align-items: flex-start;
-  gap: 12px;
-  padding-right: 6px;
+  gap: 7px;
+  padding: 7px 8px 8px;
 }
 
 .channel-avatar {
-  width: 36px;
-  height: 36px;
+  width: 26px;
+  height: 26px;
   border-radius: 50%;
   flex-shrink: 0;
   background: #e62117;
   color: #fff;
-  font-size: 11px;
+  font-size: 9px;
   font-weight: 700;
   display: flex;
   align-items: center;
   justify-content: center;
   overflow: hidden;
-}
-.channel-avatar.large {
-  width: 40px;
-  height: 40px;
+  border: 1px solid rgba(255, 61, 50, 0.65);
 }
 .channel-avatar img {
   width: 100%;
@@ -532,62 +391,72 @@ body.sidebar-collapsed .side-label {
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 3px;
+  gap: 2px;
 }
 
 .card-title {
-  font-size: calc(14px * var(--font-scale));
+  font-size: calc(13px * var(--font-scale));
   font-weight: 600;
   color: var(--text);
-  line-height: 1.38;
   display: -webkit-box;
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
   overflow: hidden;
 }
 
+.channel-line {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.yt-symbol {
+  width: 13px;
+  height: 9px;
+  border-radius: 2.5px;
+  background: #ff0000;
+  color: #fff;
+  font-size: 7px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
 .card-channel {
   font-size: calc(12px * var(--font-scale));
   color: var(--text-sec);
-  width: fit-content;
-}
-.card-channel:hover {
-  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .card-meta {
-  font-size: calc(12px * var(--font-scale));
-  color: var(--text-sec);
+  font-size: calc(11px * var(--font-scale));
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .load-more-wrap {
   display: flex;
   justify-content: center;
-  padding: 28px 0 10px;
-}
-
-.load-more-btn {
-  min-width: 220px;
-  padding: 10px 18px;
-  border-radius: 20px;
+  padding: 12px 0 4px;
 }
 
 /* =========================================================================
-   4. YouTube 동일 시청 화면
+   4. Android UnifiedWatchScrollView 통합 시청 화면
    ========================================================================= */
 .watch-view {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 390px;
-  gap: 24px;
-  align-items: start;
-  max-width: 1620px;
+  width: 100%;
+  max-width: 980px;
   margin: 0 auto;
 }
 
-.player-shell {
+.watch-player-wrap {
   background: #000;
-  border-radius: 12px;
-  overflow: hidden;
+  border-bottom: 1px solid var(--border);
 }
 
 .player-stage {
@@ -608,128 +477,110 @@ body.sidebar-collapsed .side-label {
 .audio-only-stage {
   width: 100%;
   height: 100%;
-  background: #141414;
+  background: var(--bg);
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 12px;
-  padding: 16px;
+  gap: 10px;
+  padding: 12px;
 }
 
 .audio-album-art {
-  width: min(320px, 75%);
+  width: min(280px, 72%);
   aspect-ratio: 16 / 9;
   object-fit: cover;
-  border-radius: 10px;
+  border-radius: 4px;
+  border: 1px solid var(--border);
 }
 
-.audio-badge {
+.audio-only-text {
   color: var(--primary);
   font-weight: 600;
+  font-size: calc(12px * var(--font-scale));
 }
 
 .native-audio {
-  width: min(460px, 90%);
+  width: min(440px, 92%);
 }
 
 .player-loading {
   position: absolute;
   inset: 0;
-  background: rgba(0, 0, 0, 0.82);
-  color: var(--text);
+  background: rgba(0, 0, 0, 0.8);
   display: flex;
   align-items: center;
   justify-content: center;
+  color: var(--text);
   font-weight: 600;
 }
 
-.yt-watch-meta {
-  margin-top: 12px;
+.player-control-bar {
+  background: var(--surface);
+  border-top: 1px solid var(--border);
+  padding: 6px 8px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.player-control-bar::-webkit-scrollbar { display: none; }
+
+.ctrl-group {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.watch-meta-section {
+  padding: 10px;
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 8px;
+}
+
+.watch-title-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
 }
 
 .watch-title {
-  font-size: calc(19px * var(--font-scale));
+  font-size: calc(16px * var(--font-scale));
   font-weight: 700;
   line-height: 1.35;
 }
 
-.yt-action-bar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  flex-wrap: wrap;
+.fav-btn {
+  min-width: 34px;
+  text-align: center;
 }
 
-.yt-channel-block {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  cursor: pointer;
-}
-
-.watch-channel-name {
-  font-weight: 700;
-  font-size: calc(15px * var(--font-scale));
-}
-
-.watch-channel-sub {
-  font-size: 11px;
-  color: var(--text-sec);
-}
-
-.yt-action-pills {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-
-.yt-pill-action {
-  background: var(--elevated);
-  color: var(--text);
-  border: none;
-  border-radius: 18px;
-  padding: 8px 14px;
-  font-size: calc(13px * var(--font-scale));
-  font-weight: 600;
-  white-space: nowrap;
-}
-.yt-pill-action:hover {
-  background: var(--hover);
-}
-.yt-pill-action.active {
-  background: #f1f1f1;
-  color: #0f0f0f;
-}
-
-.yt-desc-box {
-  background: var(--elevated);
-  border-radius: 12px;
-  padding: 12px 14px;
+.desc-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 8px 10px;
   cursor: pointer;
   display: flex;
   flex-direction: column;
-  gap: 6px;
-}
-.yt-desc-box:hover {
-  background: #323232;
+  gap: 4px;
 }
 
-.watch-meta-line {
-  font-weight: 700;
-  font-size: calc(13px * var(--font-scale));
-  color: var(--text);
+.desc-card-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
 }
 
 .watch-desc {
   font-family: inherit;
-  font-size: calc(13px * var(--font-scale));
-  color: var(--text);
+  font-size: calc(12px * var(--font-scale));
+  color: var(--text-sec);
   white-space: pre-wrap;
   word-break: break-word;
 }
@@ -740,82 +591,78 @@ body.sidebar-collapsed .side-label {
   overflow: hidden;
 }
 
-.desc-more-label {
-  font-weight: 700;
-  font-size: calc(13px * var(--font-scale));
-  color: var(--text);
-}
-
-/* 우측 관련 영상 */
-.watch-right {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
-.related-header {
-  font-weight: 700;
-  font-size: calc(15px * var(--font-scale));
-}
-
-.related-list {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
-.related-row {
-  display: grid;
-  grid-template-columns: 168px minmax(0, 1fr);
-  gap: 10px;
-  cursor: pointer;
-}
-.related-row .thumb-wrap {
-  border-radius: 8px;
-}
-.related-row .card-title {
-  font-size: calc(13px * var(--font-scale));
-}
-
-.full-width {
-  width: 100%;
-  border-radius: 18px;
-  padding: 9px;
-}
-
-/* 미니 플레이어 */
-.mini-bar {
-  position: fixed;
-  right: 20px;
-  bottom: 20px;
-  width: min(400px, calc(100vw - 32px));
-  z-index: 45;
-  background: #212121;
-  border: 1px solid #383838;
-  border-radius: 12px;
-  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.65);
-  padding: 8px 10px;
+.channel-bar {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
+  cursor: pointer;
+  padding: 2px 0;
+}
+
+.channel-bar-name {
+  font-size: calc(14px * var(--font-scale));
+  font-weight: 600;
+}
+
+.section-heading {
+  color: var(--primary);
+  font-size: calc(12px * var(--font-scale));
+  font-weight: 700;
+}
+
+/* =========================================================================
+   5. Android MiniPlayerBar (하단 고정 바 바로 위)
+   ========================================================================= */
+.mini-bar {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: calc(var(--bottom-h) + env(safe-area-inset-bottom, 0px));
+  z-index: 42;
+  background: var(--surface);
+  border-top: 1px solid var(--border);
+}
+
+.mini-progress-track {
+  width: 100%;
+  height: 2px;
+  background: var(--border);
+}
+
+.mini-progress-fill {
+  height: 100%;
+  width: 0%;
+  background: var(--primary);
+}
+
+.mini-bar-inner {
+  height: 58px;
+  padding: 4px 8px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 1380px;
+  margin: 0 auto;
 }
 
 .mini-thumb {
-  width: 80px;
-  height: 45px;
+  width: 88px;
+  height: 50px;
   object-fit: cover;
-  border-radius: 6px;
+  border-radius: 4px;
   background: #000;
+  flex-shrink: 0;
 }
 
 .mini-info {
   flex: 1;
   min-width: 0;
+  cursor: pointer;
 }
 
 .mini-title {
-  font-weight: 600;
   font-size: calc(13px * var(--font-scale));
+  font-weight: 600;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -826,317 +673,208 @@ body.sidebar-collapsed .side-label {
   color: var(--text-sec);
 }
 
-.mini-actions {
-  display: flex;
-  gap: 6px;
+/* =========================================================================
+   6. Android PersistentBottomBar 동일 2D 플랫 하단 고정 바 (흔들림 0%)
+   ========================================================================= */
+.persistent-bottom-bar {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 48;
+  background: var(--surface);
+  border-top: 1px solid var(--border);
+  padding: 4px 6px calc(4px + env(safe-area-inset-bottom, 0px));
+  height: calc(var(--bottom-h) + env(safe-area-inset-bottom, 0px));
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 4px;
+  contain: layout paint;
 }
 
-/* OSD 토스트 */
+.bot-item {
+  background: var(--bg);
+  color: var(--text-sec);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  height: 36px;
+  padding: 0 4px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+  transition: border-color 0.12s ease, color 0.12s ease, background-color 0.12s ease;
+}
+
+.bot-item.active {
+  background: var(--elevated);
+  border-color: var(--primary);
+  color: var(--text);
+}
+
+.bot-item.active svg {
+  color: var(--primary);
+}
+
+/* =========================================================================
+   7. OSD & Android 4개 탭 SettingsSheet
+   ========================================================================= */
 .osd-badge {
   position: fixed;
-  bottom: 28px;
+  top: calc(52px + env(safe-area-inset-top, 0px));
   left: 50%;
   transform: translateX(-50%);
   z-index: 100;
-  background: rgba(33, 33, 33, 0.96);
+  background: rgba(30, 30, 30, 0.96);
   color: var(--text);
   border: 1px solid var(--primary);
-  border-radius: 8px;
-  padding: 8px 16px;
+  border-radius: 4px;
+  padding: 5px 12px;
+  font-size: calc(12px * var(--font-scale));
   font-weight: 600;
-  font-size: calc(13px * var(--font-scale));
   pointer-events: none;
-}
-
-/* 설정 모달 */
-.flat-panel {
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: 12px;
+  max-width: calc(100vw - 24px);
+  text-align: center;
 }
 
 .modal-backdrop {
   position: fixed;
   inset: 0;
   z-index: 80;
-  background: rgba(0, 0, 0, 0.78);
+  background: rgba(0, 0, 0, 0.82);
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 16px;
+  padding: 10px;
 }
 
-.modal-dialog {
-  width: min(640px, 100%);
-  max-height: 86vh;
-  display: flex;
-  flex-direction: column;
-  padding: 16px;
-  gap: 12px;
-}
-
-.modal-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-}
-
-.settings-tabs {
-  display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: 6px;
-}
-
-.settings-body {
-  overflow-y: auto;
+.settings-sheet {
+  width: min(600px, 100%);
+  max-height: 88vh;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 10px;
   display: flex;
   flex-direction: column;
   gap: 8px;
 }
 
-.setting-box {
+.sheet-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.sheet-brand {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.sheet-title {
+  font-weight: 700;
+  font-size: calc(13px * var(--font-scale));
+}
+
+.adblock-pill {
   background: var(--bg);
   border: 1px solid var(--border);
-  border-radius: 8px;
-  padding: 12px;
+  border-radius: 3px;
+  padding: 2px 5px;
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--success);
+}
+
+.sheet-tabs {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 3px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 3px;
+}
+
+.sheet-tab {
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 3px;
+  color: var(--text-sec);
+  padding: 6px 4px;
+  font-size: calc(12px * var(--font-scale));
+  font-weight: 600;
+}
+.sheet-tab.active {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: #fff;
+}
+
+.sheet-body {
+  overflow-y: auto;
   display: flex;
   flex-direction: column;
   gap: 6px;
+}
+
+.setting-box {
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 9px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
 }
 
 .setting-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
+  gap: 8px;
 }
 
 .setting-title {
   font-weight: 600;
+  font-size: calc(13px * var(--font-scale));
 }
 
 .setting-sub {
-  font-size: 12px;
+  font-size: calc(11px * var(--font-scale));
   color: var(--text-sec);
 }
 
 .chip-group {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: 5px;
 }
 
 .topic-grid {
   display: grid;
   grid-template-columns: repeat(2, 1fr);
-  gap: 8px;
-}
-
-.flat-input {
-  flex: 1;
-  background: var(--surface);
-  color: var(--text);
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  padding: 7px 10px;
-  outline: none;
-}
-
-.keycap-row {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-
-.keycap {
-  min-width: 84px;
-  text-align: center;
-  background: var(--elevated);
-  border-radius: 4px;
-  padding: 3px 6px;
-  font-size: 11px;
-  font-weight: 600;
-}
-
-/* 스마트폰 전용 하단 바 (데스크탑 숨김) */
-.mobile-bottom-nav {
-  display: none;
-}
-
-@media (max-width: 1100px) {
-  .watch-view {
-    grid-template-columns: 1fr;
-  }
-}
-
-/* =========================================================================
-   스마트폰 최적화 (<= 768px)
-   ========================================================================= */
-@media (max-width: 768px) {
-  .yt-sidebar,
-  #btn-sidebar-toggle,
-  .brand-region {
-    display: none;
-  }
-
-  .yt-header {
-    padding: env(safe-area-inset-top, 0px) 10px 0;
-    gap: 8px;
-  }
-
-  .brand-title {
-    display: none;
-  }
-
-  .yt-search-form {
-    height: 36px;
-  }
-
-  .yt-search-submit {
-    width: 44px;
-  }
-
-  .search-suggestions {
-    right: 0;
-  }
-
-  .icon-circle-btn {
-    width: 34px;
-    height: 34px;
-    font-size: 16px;
-  }
-
-  .chip-bar-wrap {
-    padding: 8px 10px;
-  }
-
-  .main-content {
-    padding: 8px 10px calc(76px + env(safe-area-inset-bottom, 0px));
-  }
-
-  .feed-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 14px 10px;
-  }
-
-  .watch-view {
-    gap: 14px;
-    margin: 0;
-  }
-
-  .player-shell {
-    position: sticky;
-    top: var(--header-h);
-    z-index: 25;
-    border-radius: 8px;
-  }
-
-  .yt-watch-meta {
-    padding: 0 2px;
-  }
-
-  .yt-action-pills {
-    flex-wrap: nowrap;
-    overflow-x: auto;
-    scrollbar-width: none;
-    width: 100%;
-    padding-bottom: 2px;
-  }
-  .yt-action-pills::-webkit-scrollbar { display: none; }
-
-  .watch-right {
-    padding: 0 2px;
-  }
-
-  .related-row {
-    grid-template-columns: 140px minmax(0, 1fr);
-  }
-
-  .mini-bar {
-    left: 0;
-    right: 0;
-    width: 100%;
-    border-radius: 0;
-    border-left: none;
-    border-right: none;
-    bottom: calc(52px + env(safe-area-inset-bottom, 0px));
-  }
-
-  /* 2D 플랫 미니멀 하단 고정 네비게이션 바 (흔들림 없음) */
-  .mobile-bottom-nav {
-    display: grid;
-    grid-template-columns: repeat(5, 1fr);
-    position: fixed;
-    left: 0;
-    right: 0;
-    bottom: 0;
-    z-index: 48;
-    background: #121212;
-    border-top: 1px solid #2c2c2c;
-    padding: 0 0 env(safe-area-inset-bottom, 0px);
-    height: calc(52px + env(safe-area-inset-bottom, 0px));
-    contain: layout paint;
-  }
-
-  .mob-nav-btn {
-    position: relative;
-    background: transparent;
-    border: none;
-    border-top: 2px solid transparent;
-    color: #8a8a8a;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    gap: 3px;
-    height: 52px;
-    padding: 0;
-    font-weight: 600;
-    transition: color 0.12s ease, border-color 0.12s ease;
-  }
-  .mob-nav-btn.active {
-    color: var(--primary);
-    border-top-color: var(--primary);
-  }
-  .mob-svg {
-    width: 18px;
-    height: 18px;
-    display: block;
-    flex-shrink: 0;
-  }
-  .mob-nav-label {
-    font-size: 10px;
-    line-height: 1;
-    letter-spacing: 0.01em;
-  }
-
-  .modal-backdrop {
-    align-items: flex-end;
-    padding: 0;
-  }
-  .modal-dialog {
-    width: 100%;
-    max-height: 88vh;
-    border-radius: 14px 14px 0 0;
-    padding: 14px 12px calc(16px + env(safe-area-inset-bottom, 0px));
-  }
-
-  .osd-badge {
-    bottom: calc(68px + env(safe-area-inset-bottom, 0px));
-  }
+  gap: 6px;
 }
 
 @media (max-width: 540px) {
   .feed-grid {
-    grid-template-columns: 1fr;
-    gap: 16px;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px;
   }
-  .video-card .thumb-wrap {
-    border-radius: 8px;
-    margin: 0;
-    width: 100%;
+  .bot-item {
+    gap: 2px;
+    font-size: 10px;
   }
-  .topic-grid {
+}
+
+@media (max-width: 390px) {
+  .feed-grid {
     grid-template-columns: 1fr;
+    gap: 8px;
   }
 }

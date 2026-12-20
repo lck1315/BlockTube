@@ -2,7 +2,7 @@
   "use strict";
 
   const STORAGE_KEYS = {
-    SETTINGS: "blocktube_web_settings_v2",
+    SETTINGS: "blocktube_android_web_settings_v1",
     FAVORITES: "blocktube_web_favorites_v1",
     HISTORY: "blocktube_web_history_v1",
   };
@@ -14,7 +14,7 @@
   ];
 
   const TOPICS = [
-    { id: "TRENDING", label: "전체", code: "HOT", desc: "지금 가장 화제인 인기 급상승 영상", query: "한국 인기 급상승 동영상" },
+    { id: "TRENDING", label: "인기", code: "HOT", desc: "지금 가장 화제인 인기 급상승 영상", query: "한국 인기 급상승 동영상" },
     { id: "MUSIC", label: "음악", code: "MUS", desc: "광고 없는 음악 · 플레이리스트 감상", query: "인기 음악 플레이리스트 공식 MV" },
     { id: "POLITICS", label: "정치", code: "POL", desc: "국내외 정치 뉴스 및 시사 분석", query: "정치 뉴스 시사 분석" },
     { id: "ECONOMY", label: "경제", code: "ECO", desc: "경제 동향, 증시, 재테크 이슈", query: "경제 뉴스 증시 재테크" },
@@ -51,12 +51,13 @@
   const defaultSettings = {
     accent: "SIGNAL_ORANGE",
     fontScale: "NORMAL",
+    showTopicBar: true,
     defaultTopic: "TRENDING",
     defaultRate: 1.0,
     preferNativeStream: true,
     audioOnly: false,
     backgroundPlay: true,
-    customPipedApi: "",
+    customBackendUrl: "",
   };
 
   function loadJson(key, fallback) {
@@ -86,7 +87,7 @@
     selectedVideo: null,
     relatedVideos: [],
     isMinimized: false,
-    useNativeStream: false,
+    useNativeStream: true,
     audioOnly: false,
     repeatOne: false,
     playbackRate: 1.0,
@@ -109,18 +110,18 @@
   state.audioOnly = !!state.settings.audioOnly;
 
   const el = {
-    btnSidebarToggle: document.getElementById("btn-sidebar-toggle"),
+    topicBar: document.getElementById("topic-bar"),
     brandHome: document.getElementById("brand-home"),
+    topicNav: document.getElementById("topic-nav"),
     sleepBadge: document.getElementById("sleep-badge"),
+    btnSearchToggle: document.getElementById("btn-search-toggle"),
     btnRefresh: document.getElementById("btn-refresh"),
     btnSettings: document.getElementById("btn-settings"),
+    searchBar: document.getElementById("search-bar"),
     searchForm: document.getElementById("search-form"),
     searchInput: document.getElementById("search-input"),
-    btnSearchClear: document.getElementById("btn-search-clear"),
+    btnSearchClose: document.getElementById("btn-search-close"),
     searchSuggestions: document.getElementById("search-suggestions"),
-    ytSidebar: document.getElementById("yt-sidebar"),
-    chipBarWrap: document.getElementById("chip-bar-wrap"),
-    topicNav: document.getElementById("topic-nav"),
     musicBar: document.getElementById("music-bar"),
     musicGenreList: document.getElementById("music-genre-list"),
     contextBar: document.getElementById("context-bar"),
@@ -137,35 +138,38 @@
     audioAlbumArt: document.getElementById("audio-album-art"),
     nativeAudio: document.getElementById("native-audio"),
     playerLoading: document.getElementById("player-loading"),
-    btnModeToggle: document.getElementById("btn-mode-toggle"),
     btnAudioOnly: document.getElementById("btn-audio-only"),
     btnRepeat: document.getElementById("btn-repeat"),
     btnSpeed: document.getElementById("btn-speed"),
+    btnModeToggle: document.getElementById("btn-mode-toggle"),
     btnCopyLink: document.getElementById("btn-copy-link"),
     btnMinimize: document.getElementById("btn-minimize"),
     watchTitle: document.getElementById("watch-title"),
-    watchChannelBlock: document.getElementById("watch-channel-block"),
+    btnToggleFav: document.getElementById("btn-toggle-fav"),
+    watchDescBox: document.getElementById("watch-desc-box"),
+    watchMeta: document.getElementById("watch-meta"),
+    btnToggleDesc: document.getElementById("btn-toggle-desc"),
+    watchDesc: document.getElementById("watch-desc"),
+    watchChannelRow: document.getElementById("watch-channel-row"),
     watchChannelAvatar: document.getElementById("watch-channel-avatar"),
     watchChannel: document.getElementById("watch-channel"),
-    watchMeta: document.getElementById("watch-meta"),
-    watchDescBox: document.getElementById("watch-desc-box"),
-    watchDesc: document.getElementById("watch-desc"),
-    btnToggleFav: document.getElementById("btn-toggle-fav"),
-    btnToggleDesc: document.getElementById("btn-toggle-desc"),
-    relatedList: document.getElementById("related-list"),
+    relatedGrid: document.getElementById("related-grid"),
     btnMoreRelated: document.getElementById("btn-more-related"),
     miniBar: document.getElementById("mini-bar"),
+    miniProgressFill: document.getElementById("mini-progress-fill"),
     miniThumb: document.getElementById("mini-thumb"),
+    miniRestoreArea: document.getElementById("mini-restore-area"),
     miniTitle: document.getElementById("mini-title"),
     miniChannel: document.getElementById("mini-channel"),
     btnMiniRestore: document.getElementById("btn-mini-restore"),
     btnMiniClose: document.getElementById("btn-mini-close"),
+    botBack: document.getElementById("bot-back"),
+    botBackLabel: document.getElementById("bot-back-label"),
+    botHome: document.getElementById("bot-home"),
+    botMusic: document.getElementById("bot-music"),
+    botSearch: document.getElementById("bot-search"),
+    botSettings: document.getElementById("bot-settings"),
     osdBadge: document.getElementById("osd-badge"),
-    mobNavHome: document.getElementById("mob-nav-home"),
-    mobNavMusic: document.getElementById("mob-nav-music"),
-    mobNavSearch: document.getElementById("mob-nav-search"),
-    mobNavFav: document.getElementById("mob-nav-fav"),
-    mobNavHist: document.getElementById("mob-nav-hist"),
     settingsModal: document.getElementById("settings-modal"),
     btnSettingsClose: document.getElementById("btn-settings-close"),
     settingsBody: document.getElementById("settings-body"),
@@ -175,17 +179,37 @@
     el.osdBadge.textContent = msg;
     el.osdBadge.classList.remove("hidden");
     clearTimeout(state.osdTimer);
-    state.osdTimer = setTimeout(() => el.osdBadge.classList.add("hidden"), 1700);
+    state.osdTimer = setTimeout(() => el.osdBadge.classList.add("hidden"), 1500);
   }
 
   function applyTheme() {
     document.body.dataset.accent = state.settings.accent || "SIGNAL_ORANGE";
     document.body.dataset.font = state.settings.fontScale || "NORMAL";
+    el.topicBar.classList.toggle("hidden", !state.settings.showTopicBar);
   }
 
   function saveSettings() {
     saveJson(STORAGE_KEYS.SETTINGS, state.settings);
     applyTheme();
+  }
+
+  function ytThumbUrl(videoId) {
+    return `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`;
+  }
+
+  function resolveAvatarUrl(rawUrl) {
+    if (!rawUrl) return "";
+    try {
+      const u = new URL(rawUrl);
+      const hostParam = u.searchParams.get("host");
+      if (hostParam && hostParam.includes("ggpht.com")) {
+        return `https://${hostParam}${u.pathname}`;
+      }
+      if (u.hostname.includes("proxy.piped.")) return "";
+    } catch {
+      return "";
+    }
+    return rawUrl;
   }
 
   function formatDuration(sec) {
@@ -231,19 +255,8 @@
     return null;
   }
 
-  function getApiBases() {
-    const list = [];
-    if (state.settings.customPipedApi && state.settings.customPipedApi.trim()) {
-      list.push(state.settings.customPipedApi.trim().replace(/\/+$/, ""));
-    }
-    for (const base of DEFAULT_PIPED_APIS) {
-      if (!list.includes(base)) list.push(base);
-    }
-    return list;
-  }
-
   async function fetchPipedJson(path) {
-    for (const base of getApiBases()) {
+    for (const base of DEFAULT_PIPED_APIS) {
       const ctrl = new AbortController();
       const timer = setTimeout(() => ctrl.abort(), 6500);
       try {
@@ -255,26 +268,6 @@
       }
     }
     return null;
-  }
-
-  function ytThumbUrl(videoId) {
-    return `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`;
-  }
-
-  function resolveAvatarUrl(rawUrl) {
-    if (!rawUrl) return "";
-    // proxy.piped.* 가 502를 반환하는 경우가 많아 원본 yt3.ggpht.com URL로 복원
-    try {
-      const u = new URL(rawUrl);
-      const hostParam = u.searchParams.get("host");
-      if (hostParam && hostParam.includes("ggpht.com")) {
-        return `https://${hostParam}${u.pathname}`;
-      }
-      if (u.hostname.includes("proxy.piped.")) return "";
-    } catch {
-      return "";
-    }
-    return rawUrl;
   }
 
   function normalizePipedItem(item) {
@@ -317,7 +310,37 @@
     const q = encodeURIComponent(query.trim());
     if (!q) return [];
     const data = await fetchPipedJson(`/suggestions?query=${q}`);
-    return Array.isArray(data) ? data.slice(0, 8) : [];
+    return Array.isArray(data) ? data.slice(0, 6) : [];
+  }
+
+  async function apiFetchAdFreeBackendStream(videoId, audioOnly) {
+    const customBase = (state.settings.customBackendUrl || "").trim().replace(/\/+$/, "");
+    const isLocalOrigin =
+      location.hostname === "localhost" ||
+      location.hostname === "127.0.0.1" ||
+      /^192\.168\.|^10\.|^172\./.test(location.hostname);
+
+    const base = customBase || (isLocalOrigin ? "" : null);
+    if (base === null) return null;
+
+    try {
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), 8000);
+      const res = await fetch(`${base}/api/stream?v=${encodeURIComponent(videoId)}&audio=${audioOnly ? 1 : 0}`, {
+        signal: ctrl.signal,
+      });
+      clearTimeout(timer);
+      if (!res.ok) return null;
+      const d = await res.json();
+      if (!d || d.error) return null;
+      return {
+        muxedUrl: d.isMuxed ? d.videoUrl : (d.hlsUrl || d.videoUrl),
+        hlsUrl: d.hlsUrl || null,
+        audioUrl: d.audioUrl || null,
+      };
+    } catch {
+      return null;
+    }
   }
 
   async function apiFetchStreamDetail(videoId) {
@@ -354,24 +377,38 @@
   }
 
   // =========================================================================
-  // 네비게이션 & 카드 렌더링
+  // 상단 TopicFeedBar & 하단 PersistentBottomBar
   // =========================================================================
 
-  function buildTopicNav() {
+  function buildTopicBar() {
     el.topicNav.innerHTML = "";
     for (const t of TOPICS) {
       const btn = document.createElement("button");
-      btn.className = "pill-btn";
+      btn.className = "topic-pill";
       btn.dataset.topic = t.id;
       btn.textContent = t.label;
       btn.addEventListener("click", () => loadTopicFeed(t.id));
       el.topicNav.appendChild(btn);
     }
 
+    const favBtn = document.createElement("button");
+    favBtn.className = "topic-pill";
+    favBtn.dataset.lib = "FAVORITES";
+    favBtn.textContent = "⭐ 즐겨찾기";
+    favBtn.addEventListener("click", () => openLibraryMode("FAVORITES"));
+    el.topicNav.appendChild(favBtn);
+
+    const histBtn = document.createElement("button");
+    histBtn.className = "topic-pill";
+    histBtn.dataset.lib = "HISTORY";
+    histBtn.textContent = "🕒 기록";
+    histBtn.addEventListener("click", () => openLibraryMode("HISTORY"));
+    el.topicNav.appendChild(histBtn);
+
     el.musicGenreList.innerHTML = "";
     for (const g of MUSIC_GENRES) {
       const btn = document.createElement("button");
-      btn.className = "chip-btn";
+      btn.className = "topic-pill";
       btn.dataset.genre = g.id;
       btn.textContent = g.label;
       btn.addEventListener("click", () => selectMusicGenre(g.id));
@@ -379,29 +416,26 @@
     }
   }
 
-  function updateNavHighlights() {
-    const isFeed = !el.feedView.classList.contains("hidden");
-    el.chipBarWrap.classList.toggle("hidden", !isFeed);
+  function updateBarsUI() {
+    const isWatching = !el.watchView.classList.contains("hidden");
+    const isSearchOpen = !el.searchBar.classList.contains("hidden");
+    const isSettingsOpen = !el.settingsModal.classList.contains("hidden");
+
+    el.topicBar.classList.toggle("hidden", isWatching || !state.settings.showTopicBar);
 
     el.topicNav.querySelectorAll("button").forEach((btn) => {
-      const active =
-        state.libraryMode === "NONE" &&
-        !state.searchQuery &&
-        state.activeTopic === btn.dataset.topic;
-      btn.classList.toggle("active", active);
-    });
-
-    el.ytSidebar.querySelectorAll(".sidebar-item").forEach((btn) => {
-      const side = btn.dataset.side;
-      const active =
-        (side === "FAVORITES" && state.libraryMode === "FAVORITES") ||
-        (side === "HISTORY" && state.libraryMode === "HISTORY") ||
-        (state.libraryMode === "NONE" && !state.searchQuery && state.activeTopic === side);
-      btn.classList.toggle("active", active);
+      if (btn.dataset.topic) {
+        btn.classList.toggle(
+          "active",
+          state.libraryMode === "NONE" && !state.searchQuery && state.activeTopic === btn.dataset.topic
+        );
+      } else if (btn.dataset.lib) {
+        btn.classList.toggle("active", state.libraryMode === btn.dataset.lib);
+      }
     });
 
     const showMusic =
-      isFeed &&
+      !isWatching &&
       state.libraryMode === "NONE" &&
       !state.searchQuery &&
       state.activeTopic === "MUSIC";
@@ -411,17 +445,18 @@
       btn.classList.toggle("active", state.activeMusicGenre === btn.dataset.genre);
     });
 
-    el.mobNavHome?.classList.toggle(
+    el.btnSearchToggle.classList.toggle("active", isSearchOpen);
+    el.botBackLabel.textContent = isWatching ? "뒤로" : "위로";
+    el.botHome.classList.toggle(
       "active",
-      isFeed && state.libraryMode === "NONE" && !state.searchQuery && state.activeTopic !== "MUSIC"
+      !isWatching && state.libraryMode === "NONE" && !state.searchQuery && state.activeTopic === "TRENDING"
     );
-    el.mobNavMusic?.classList.toggle(
+    el.botMusic.classList.toggle(
       "active",
-      isFeed && state.libraryMode === "NONE" && !state.searchQuery && state.activeTopic === "MUSIC"
+      !isWatching && state.libraryMode === "NONE" && !state.searchQuery && state.activeTopic === "MUSIC"
     );
-    el.mobNavSearch?.classList.toggle("active", !!state.searchQuery);
-    el.mobNavFav?.classList.toggle("active", isFeed && state.libraryMode === "FAVORITES");
-    el.mobNavHist?.classList.toggle("active", isFeed && state.libraryMode === "HISTORY");
+    el.botSearch.classList.toggle("active", isSearchOpen || !!state.searchQuery);
+    el.botSettings.classList.toggle("active", isSettingsOpen);
   }
 
   function createVideoCardEl(video) {
@@ -443,31 +478,26 @@
         <div class="channel-avatar">${avatarHtml}</div>
         <div class="card-text-col">
           <div class="card-title"></div>
-          <div class="card-channel" title="채널 영상 검색"></div>
+          <div class="channel-line">
+            <span class="yt-symbol">▶</span>
+            <span class="card-channel"></span>
+          </div>
           <div class="card-meta"></div>
         </div>
       </div>
     `;
     card.querySelector(".card-title").textContent = video.title;
-    const chEl = card.querySelector(".card-channel");
-    chEl.textContent = video.channelName;
-    chEl.addEventListener("click", (e) => {
-      e.stopPropagation();
-      if (video.channelName && video.channelName !== "YouTube") {
-        el.searchInput.value = video.channelName;
-        searchVideos(video.channelName);
-      }
-    });
+    card.querySelector(".card-channel").textContent = video.channelName;
     card.querySelector(".card-meta").textContent = meta;
     card.addEventListener("click", () => openVideo(video));
     return card;
   }
 
-  function renderFeedGrid(items, append = false) {
-    if (!append) el.feedGrid.innerHTML = "";
+  function renderGrid(container, items, append = false) {
+    if (!append) container.innerHTML = "";
     const frag = document.createDocumentFragment();
     for (const v of items) frag.appendChild(createVideoCardEl(v));
-    el.feedGrid.appendChild(frag);
+    container.appendChild(frag);
   }
 
   function showFeedMessage(msg) {
@@ -487,20 +517,21 @@
     state.libraryMode = "NONE";
     state.searchQuery = null;
     state.feedMoreStep = 0;
+    el.searchBar.classList.add("hidden");
     el.contextBar.classList.add("hidden");
     hideSuggestions();
 
     if (!el.watchView.classList.contains("hidden")) minimizeVideo();
-    updateNavHighlights();
+    updateBarsUI();
 
     const token = ++state.feedToken;
     state.feedVideos = [];
     showFeedMessage(`${topic.label} 영상 불러오는 중...`);
+    showOsd(`${topic.code} · ${topic.label} 피드`);
 
     let items = [];
-    if (topic.id === "TRENDING") {
-      items = await apiFetchTrending();
-    } else if (topic.id === "MUSIC") {
+    if (topic.id === "TRENDING") items = await apiFetchTrending();
+    else if (topic.id === "MUSIC") {
       const genre = MUSIC_GENRES.find((g) => g.id === state.activeMusicGenre) || MUSIC_GENRES[0];
       items = await apiFetchSearch(genre.query);
     } else {
@@ -510,12 +541,12 @@
     if (token !== state.feedToken) return;
     state.feedVideos = items;
     if (!items.length) {
-      showFeedMessage("영상을 불러오지 못했습니다.\n상단 새로고침(↻)을 누르거나 검색창에 유튜브 URL을 입력해 보세요.");
+      showFeedMessage("영상을 불러오지 못했습니다. 새로고침을 눌러주세요.");
       return;
     }
     el.feedStatus.classList.add("hidden");
     el.btnLoadMore.classList.remove("hidden");
-    renderFeedGrid(items, false);
+    renderGrid(el.feedGrid, items, false);
   }
 
   async function selectMusicGenre(genreId) {
@@ -525,10 +556,11 @@
     state.libraryMode = "NONE";
     state.searchQuery = null;
     state.feedMoreStep = 0;
-    updateNavHighlights();
+    updateBarsUI();
 
     const token = ++state.feedToken;
     showFeedMessage(`🎵 ${genre.label} 불러오는 중...`);
+    showOsd(`🎵 음악 · ${genre.label}`);
     const items = await apiFetchSearch(genre.query);
     if (token !== state.feedToken) return;
     state.feedVideos = items;
@@ -538,12 +570,13 @@
     }
     el.feedStatus.classList.add("hidden");
     el.btnLoadMore.classList.remove("hidden");
-    renderFeedGrid(items, false);
+    renderGrid(el.feedGrid, items, false);
   }
 
   async function searchVideos(rawQuery) {
     const q = rawQuery.trim();
     if (!q) return;
+    el.searchBar.classList.add("hidden");
     hideSuggestions();
 
     const directId = extractVideoId(q);
@@ -556,7 +589,7 @@
         viewCountText: "",
         publishedTimeText: "",
         durationText: "",
-        thumbnailUrl: `https://i.ytimg.com/vi/${directId}/hqdefault.jpg`,
+        thumbnailUrl: ytThumbUrl(directId),
       });
       return;
     }
@@ -565,24 +598,25 @@
     state.searchQuery = q;
     state.feedMoreStep = 0;
     if (!el.watchView.classList.contains("hidden")) minimizeVideo();
-    updateNavHighlights();
+    updateBarsUI();
 
-    el.contextLabel.textContent = `검색 결과: "${q}"`;
+    el.contextLabel.textContent = `검색: "${q}"`;
     el.contextBar.classList.remove("hidden");
 
     const token = ++state.feedToken;
     showFeedMessage(`"${q}" 검색 중...`);
+    showOsd(`검색: ${q}`);
 
     const items = await apiFetchSearch(q);
     if (token !== state.feedToken) return;
     state.feedVideos = items;
     if (!items.length) {
-      showFeedMessage(`"${q}" 검색 결과가 없습니다.`);
+      showFeedMessage(`'${q}' 검색 결과가 없습니다.`);
       return;
     }
     el.feedStatus.classList.add("hidden");
     el.btnLoadMore.classList.remove("hidden");
-    renderFeedGrid(items, false);
+    renderGrid(el.feedGrid, items, false);
   }
 
   async function loadMoreFeed() {
@@ -631,7 +665,7 @@
 
     if (added.length) {
       state.feedVideos.push(...added);
-      renderFeedGrid(added, true);
+      renderGrid(el.feedGrid, added, true);
     }
   }
 
@@ -647,7 +681,7 @@
     if (state.activeTopic === "TRENDING") {
       state.trendingRefreshIdx = (state.trendingRefreshIdx + 1) % (TRENDING_DIVERSE_QUERIES.length + 1);
       const token = ++state.feedToken;
-      showOsd("🔄 새 추천 영상 업데이트 중...");
+      showOsd("🔄 새 추천 영상 업데이트 중");
       const items =
         state.trendingRefreshIdx === 0
           ? await apiFetchTrending()
@@ -657,7 +691,7 @@
         state.feedVideos = items;
         el.feedStatus.classList.add("hidden");
         el.btnLoadMore.classList.remove("hidden");
-        renderFeedGrid(items, false);
+        renderGrid(el.feedGrid, items, false);
       }
       return;
     }
@@ -667,30 +701,28 @@
   function openLibraryMode(mode) {
     state.libraryMode = mode;
     state.searchQuery = null;
+    el.searchBar.classList.add("hidden");
     if (!el.watchView.classList.contains("hidden")) minimizeVideo();
-    updateNavHighlights();
+    updateBarsUI();
 
     const list = mode === "FAVORITES" ? state.favorites : state.history;
     el.contextLabel.textContent =
-      mode === "FAVORITES" ? `⭐ 즐겨찾기 (${list.length}개)` : `🕒 시청 기록 (${list.length}개)`;
+      mode === "FAVORITES" ? `⭐ 즐겨찾기 (${list.length})` : `🕒 최근 시청 기록 (${list.length})`;
     el.contextBar.classList.remove("hidden");
     el.btnLoadMore.classList.add("hidden");
+    showOsd(mode === "FAVORITES" ? "⭐ 즐겨찾기" : "🕒 최근 시청 기록");
 
     if (!list.length) {
       showFeedMessage(
         mode === "FAVORITES"
-          ? "저장한 즐겨찾기가 없습니다.\n영상 시청 화면에서 ☆ 즐겨찾기를 눌러 추가해 보세요!"
+          ? "저장한 즐겨찾기가 없습니다.\n영상 제목 옆 ☆ 버튼을 눌러 추가해 보세요!"
           : "최근 시청 기록이 없습니다."
       );
       return;
     }
     el.feedStatus.classList.add("hidden");
-    renderFeedGrid(list, false);
+    renderGrid(el.feedGrid, list, false);
   }
-
-  // =========================================================================
-  // 연관 검색어 드롭다운 (YouTube 동일)
-  // =========================================================================
 
   function hideSuggestions() {
     el.searchSuggestions.classList.add("hidden");
@@ -707,12 +739,10 @@
       const btn = document.createElement("button");
       btn.type = "button";
       btn.className = "suggestion-item";
-      btn.innerHTML = `<span>🔍</span><span></span>`;
-      btn.querySelectorAll("span")[1].textContent = text;
+      btn.textContent = `🔍  ${text}`;
       btn.addEventListener("mousedown", (e) => {
         e.preventDefault();
         el.searchInput.value = text;
-        el.btnSearchClear.classList.remove("hidden");
         searchVideos(text);
       });
       el.searchSuggestions.appendChild(btn);
@@ -721,7 +751,7 @@
   }
 
   // =========================================================================
-  // 시청 화면 / 플레이어
+  // 시청 화면 / 플레이어 (Android 방식 + 무광고 백엔드 우선)
   // =========================================================================
 
   function stopAllMedia() {
@@ -732,6 +762,7 @@
     el.nativeAudio.pause();
     el.nativeAudio.removeAttribute("src");
     el.nativeAudio.load();
+    el.miniProgressFill.style.width = "0%";
   }
 
   function addToHistory(video) {
@@ -748,36 +779,27 @@
   function updateFavButton() {
     if (!state.selectedVideo) return;
     const fav = isFavorite(state.selectedVideo.videoId);
-    el.btnToggleFav.textContent = fav ? "⭐ 즐겨찾기됨" : "☆ 즐겨찾기";
+    el.btnToggleFav.textContent = fav ? "⭐" : "☆";
     el.btnToggleFav.classList.toggle("active", fav);
   }
 
-  function updatePlayerToolbarUI() {
-    el.btnModeToggle.textContent = state.useNativeStream ? "🛡 무광고 모드" : "🎬 YT 임베드";
-    el.btnModeToggle.classList.toggle("active", state.useNativeStream);
+  function updatePlayerControlsUI() {
+    el.btnAudioOnly.textContent = state.audioOnly ? "🎧 오디오" : "🎬 영상";
     el.btnAudioOnly.classList.toggle("active", state.audioOnly);
+    el.btnRepeat.textContent = state.repeatOne ? "🔁 반복" : "반복";
     el.btnRepeat.classList.toggle("active", state.repeatOne);
     el.btnSpeed.textContent = `${state.playbackRate}x`;
+    el.btnModeToggle.textContent = state.useNativeStream ? "🛡 스트림" : "🎬 임베드";
+    el.btnModeToggle.classList.toggle("active", state.useNativeStream);
   }
 
   function setWatchChannelAvatar(url) {
-    if (url) {
-      el.watchChannelAvatar.innerHTML = `<img src="${url}" alt="" onerror="this.remove()" />`;
+    const safe = resolveAvatarUrl(url || "");
+    if (safe) {
+      el.watchChannelAvatar.innerHTML = `<img src="${safe}" alt="" onerror="this.remove()" />`;
     } else {
       el.watchChannelAvatar.textContent = "▶";
     }
-  }
-
-  function activateAdFreeInvidiousEmbed(videoId) {
-    el.nativeVideo.pause();
-    el.nativeAudio.pause();
-    el.nativeVideo.classList.add("hidden");
-    el.audioOnlyStage.classList.add("hidden");
-    el.playerLoading.classList.add("hidden");
-    el.ytIframe.classList.remove("hidden");
-    const loopParam = state.repeatOne ? "&loop=1" : "";
-    const listenParam = state.audioOnly ? "&listen=1" : "";
-    el.ytIframe.src = `https://yewtu.be/embed/${videoId}?autoplay=1&local=true&quality=dash${loopParam}${listenParam}`;
   }
 
   function activateEmbedPlayer(videoId) {
@@ -822,28 +844,6 @@
     return false;
   }
 
-  async function apiFetchLocalAdFreeStream(videoId, audioOnly) {
-    // web_server.py로 실행 중이거나 커스텀 백엔드가 있으면 안드로이드와 동일한 순수 무광고 스트림 추출
-    const isLocalOrigin = location.hostname === "localhost" || location.hostname === "127.0.0.1" || /^192\.168\.|^10\.|^172\./.test(location.hostname);
-    if (!isLocalOrigin) return null;
-    try {
-      const ctrl = new AbortController();
-      const timer = setTimeout(() => ctrl.abort(), 8000);
-      const res = await fetch(`/api/stream?v=${encodeURIComponent(videoId)}&audio=${audioOnly ? 1 : 0}`, { signal: ctrl.signal });
-      clearTimeout(timer);
-      if (!res.ok) return null;
-      const d = await res.json();
-      if (!d || d.error) return null;
-      return {
-        muxedUrl: d.isMuxed ? d.videoUrl : (d.hlsUrl || d.videoUrl),
-        hlsUrl: d.hlsUrl || null,
-        audioUrl: d.audioUrl || null,
-      };
-    } catch {
-      return null;
-    }
-  }
-
   async function openVideo(video) {
     if (state.selectedVideo?.videoId === video.videoId && state.isMinimized) {
       restoreVideo();
@@ -858,47 +858,45 @@
     hideSuggestions();
 
     el.feedView.classList.add("hidden");
+    el.searchBar.classList.add("hidden");
     el.musicBar.classList.add("hidden");
     el.contextBar.classList.add("hidden");
     el.miniBar.classList.add("hidden");
     el.watchView.classList.remove("hidden");
-    updateNavHighlights();
-    window.scrollTo({ top: 0, behavior: "instant" });
+    updateBarsUI();
+    window.scrollTo(0, 0);
 
     el.watchTitle.textContent = video.title;
     el.watchChannel.textContent = video.channelName;
     setWatchChannelAvatar(video.channelAvatarUrl);
     el.watchMeta.textContent = [video.viewCountText, video.publishedTimeText].filter(Boolean).join(" · ");
-    el.watchDesc.textContent = "설명을 불러오는 중...";
+    el.watchDesc.textContent = "영상 내용 불러오는 중...";
     el.watchDesc.classList.add("collapsed");
-    el.btnToggleDesc.textContent = "...더보기";
+    el.btnToggleDesc.textContent = "▼";
     updateFavButton();
-    updatePlayerToolbarUI();
+    updatePlayerControlsUI();
 
-    el.miniThumb.src = video.thumbnailUrl;
+    el.miniThumb.src = video.videoId ? ytThumbUrl(video.videoId) : video.thumbnailUrl;
     el.miniTitle.textContent = video.title;
     el.miniChannel.textContent = video.channelName;
-    el.relatedList.innerHTML = "";
+    el.relatedGrid.innerHTML = "";
 
     const token = ++state.videoToken;
     el.playerLoading.classList.remove("hidden");
 
-    // 1순위: 로컬 BlockTube 무광고 스트림 서버(안드로이드 동일 방식)
-    // 2순위: Piped 공개 스트림 API
-    // 3순위: 위 서버가 모두 막힌 정적 GitHub Pages 환경에서는 깨짐 없이 youtube-nocookie 플레이어로 즉시 재생
-    const [localStream, detail] = await Promise.all([
-      apiFetchLocalAdFreeStream(video.videoId, state.audioOnly),
+    const [backendStream, detail] = await Promise.all([
+      apiFetchAdFreeBackendStream(video.videoId, state.audioOnly),
       apiFetchStreamDetail(video.videoId),
     ]);
     if (token !== state.videoToken) return;
 
-    const mergedDetail = {
+    const merged = {
       ...(detail || {}),
-      muxedUrl: localStream?.muxedUrl || detail?.muxedUrl || null,
-      hlsUrl: localStream?.hlsUrl || detail?.hlsUrl || null,
-      audioUrl: localStream?.audioUrl || detail?.audioUrl || null,
+      muxedUrl: backendStream?.muxedUrl || detail?.muxedUrl || null,
+      hlsUrl: backendStream?.hlsUrl || detail?.hlsUrl || null,
+      audioUrl: backendStream?.audioUrl || detail?.audioUrl || null,
     };
-    state.selectedVideo._detail = mergedDetail;
+    state.selectedVideo._detail = merged;
 
     if (detail) {
       if (detail.title) {
@@ -913,15 +911,14 @@
       el.watchMeta.textContent = [detail.viewCountText, detail.publishedTimeText].filter(Boolean).join(" · ");
       el.watchDesc.textContent = detail.description || "설명이 없습니다.";
       state.relatedVideos = detail.relatedVideos || [];
-      renderRelatedList(state.relatedVideos, false);
+      renderGrid(el.relatedGrid, state.relatedVideos, false);
     }
 
     let playedNative = false;
     if (state.useNativeStream || state.audioOnly) {
-      playedNative = activateNativePlayer(mergedDetail, video);
+      playedNative = activateNativePlayer(merged, video);
     }
     if (!playedNative) {
-      // yewtu.be는 YouTube 403 차단으로 영상이 안 열리므로, 즉시 재생 보장되는 youtube-nocookie로 폴백
       activateEmbedPlayer(video.videoId);
     }
 
@@ -932,55 +929,24 @@
       const extra = fallback.filter((v) => !seen.has(v.videoId)).slice(0, 12);
       if (extra.length) {
         state.relatedVideos.push(...extra);
-        renderRelatedList(extra, true);
+        renderGrid(el.relatedGrid, extra, true);
       }
     }
-  }
-
-  function renderRelatedList(items, append = false) {
-    if (!append) el.relatedList.innerHTML = "";
-    const frag = document.createDocumentFragment();
-    for (const v of items) {
-      const row = document.createElement("div");
-      row.className = "related-row";
-      const meta = [v.viewCountText, v.publishedTimeText].filter(Boolean).join(" · ");
-      const safeThumb = v.videoId ? ytThumbUrl(v.videoId) : v.thumbnailUrl;
-      row.innerHTML = `
-        <div class="thumb-wrap">
-          <img loading="lazy" src="${safeThumb}" alt="" />
-          ${v.durationText ? `<span class="duration-badge">${v.durationText}</span>` : ""}
-        </div>
-        <div class="card-text-col">
-          <div class="card-title"></div>
-          <div class="card-channel"></div>
-          <div class="card-meta"></div>
-        </div>
-      `;
-      row.querySelector(".card-title").textContent = v.title;
-      row.querySelector(".card-channel").textContent = v.channelName;
-      row.querySelector(".card-meta").textContent = meta;
-      row.addEventListener("click", () => openVideo(v));
-      frag.appendChild(row);
-    }
-    el.relatedList.appendChild(frag);
   }
 
   function minimizeVideo() {
     if (!state.selectedVideo) {
       el.watchView.classList.add("hidden");
       el.feedView.classList.remove("hidden");
-      updateNavHighlights();
+      updateBarsUI();
       return;
     }
     state.isMinimized = true;
     el.watchView.classList.add("hidden");
     el.feedView.classList.remove("hidden");
-    updateNavHighlights();
-    if (state.settings.backgroundPlay) {
-      el.miniBar.classList.remove("hidden");
-    } else {
-      closeVideo();
-    }
+    updateBarsUI();
+    if (state.settings.backgroundPlay) el.miniBar.classList.remove("hidden");
+    else closeVideo();
   }
 
   function restoreVideo() {
@@ -989,7 +955,8 @@
     el.miniBar.classList.add("hidden");
     el.feedView.classList.add("hidden");
     el.watchView.classList.remove("hidden");
-    updateNavHighlights();
+    updateBarsUI();
+    window.scrollTo(0, 0);
   }
 
   function closeVideo() {
@@ -999,7 +966,7 @@
     el.miniBar.classList.add("hidden");
     el.watchView.classList.add("hidden");
     el.feedView.classList.remove("hidden");
-    updateNavHighlights();
+    updateBarsUI();
   }
 
   function playNextAuto() {
@@ -1011,13 +978,13 @@
     }
     if (!next && state.relatedVideos.length) next = state.relatedVideos[0];
     if (next) {
-      showOsd(`⏭ 다음 영상: ${next.title.slice(0, 22)}`);
+      showOsd(`⏭ 다음 영상: ${next.title.slice(0, 20)}`);
       openVideo(next);
     }
   }
 
   // =========================================================================
-  // 취침 타이머 & 4개 탭 설정 모달
+  // 취침 타이머 & Android 4개 탭 SettingsSheet
   // =========================================================================
 
   function setSleepTimer(minutes) {
@@ -1025,18 +992,18 @@
     if (!minutes) {
       state.sleepRemainingSec = null;
       el.sleepBadge.classList.add("hidden");
-      showOsd("🌙 취침 타이머 해제");
+      showOsd("취침 타이머 해제");
       return;
     }
     state.sleepRemainingSec = minutes * 60;
-    const renderTick = () => {
+    const tick = () => {
       const m = Math.floor(state.sleepRemainingSec / 60);
       const s = state.sleepRemainingSec % 60;
-      el.sleepBadge.textContent = `🌙 ${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
+      el.sleepBadge.textContent = `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
       el.sleepBadge.classList.remove("hidden");
     };
-    renderTick();
-    showOsd(`🌙 취침 타이머 ${minutes}분 설정`);
+    tick();
+    showOsd(`취침 타이머 ${minutes}분 설정`);
     state.sleepInterval = setInterval(() => {
       state.sleepRemainingSec -= 1;
       if (state.sleepRemainingSec <= 0) {
@@ -1044,140 +1011,79 @@
         state.sleepRemainingSec = null;
         el.sleepBadge.classList.add("hidden");
         stopAllMedia();
-        showOsd("🌙 취침 타이머 종료 · 재생 정지");
+        showOsd("취침 타이머 종료 · 일시정지");
       } else {
-        renderTick();
+        tick();
       }
     }, 1000);
   }
 
   function renderSettingsTab() {
     const tab = state.activeSettingsTab;
-    document.querySelectorAll(".settings-tabs button").forEach((b) => {
-      b.classList.toggle("active", b.dataset.tab === tab);
-    });
+    document.querySelectorAll(".sheet-tab").forEach((b) => b.classList.toggle("active", b.dataset.tab === tab));
 
     if (tab === "playback") {
       el.settingsBody.innerHTML = `
-        <div class="setting-box">
-          <div class="setting-row">
-            <div>
-              <div class="setting-title">⚡ 무광고 직접 스트림 우선</div>
-              <div class="setting-sub">가능한 영상은 순수 HTML5 스트림으로 재생</div>
-            </div>
-            <button id="st-native" class="pill-btn ${state.settings.preferNativeStream ? "active" : ""}">${state.settings.preferNativeStream ? "ON" : "OFF"}</button>
-          </div>
-        </div>
-        <div class="setting-box">
-          <div class="setting-row">
-            <div>
-              <div class="setting-title">🎧 오디오 전용 모드</div>
-              <div class="setting-sub">영상 없이 소리만 스트리밍해 데이터와 배터리 절약</div>
-            </div>
-            <button id="st-audio" class="pill-btn ${state.settings.audioOnly ? "active" : ""}">${state.settings.audioOnly ? "ON" : "OFF"}</button>
-          </div>
-        </div>
-        <div class="setting-box">
-          <div class="setting-row">
-            <div>
-              <div class="setting-title">미니 플레이어 유지</div>
-              <div class="setting-sub">피드로 돌아가도 하단 미니 플레이어로 재생 유지</div>
-            </div>
-            <button id="st-bg" class="pill-btn ${state.settings.backgroundPlay ? "active" : ""}">${state.settings.backgroundPlay ? "ON" : "OFF"}</button>
-          </div>
-        </div>
-        <div class="setting-box">
-          <div class="setting-title">글자 크기</div>
-          <div class="chip-group" id="st-font-group"></div>
-        </div>
-        <div class="setting-box">
-          <div class="setting-title">기본 재생 속도</div>
-          <div class="chip-group" id="st-rate-group"></div>
-        </div>
+        <div class="setting-box"><div class="setting-row"><div><div class="setting-title">🎧 오디오 전용 모드</div><div class="setting-sub">동영상 없이 소리만 스트리밍 (백엔드/스트림 지원 시)</div></div><button id="st-audio" class="topic-pill ${state.settings.audioOnly ? "active" : ""}">${state.settings.audioOnly ? "ON" : "OFF"}</button></div></div>
+        <div class="setting-box"><div class="setting-row"><div><div class="setting-title">🛡 무광고 직접 스트림 우선</div><div class="setting-sub">안드로이드 방식 순수 스트림을 최우선 사용</div></div><button id="st-native" class="topic-pill ${state.settings.preferNativeStream ? "active" : ""}">${state.settings.preferNativeStream ? "ON" : "OFF"}</button></div></div>
+        <div class="setting-box"><div class="setting-row"><div><div class="setting-title">미니 플레이어 유지</div><div class="setting-sub">피드 복귀 시 하단 미니 플레이어 유지</div></div><button id="st-bg" class="topic-pill ${state.settings.backgroundPlay ? "active" : ""}">${state.settings.backgroundPlay ? "ON" : "OFF"}</button></div></div>
+        <div class="setting-box"><div class="setting-title">글자 크기</div><div class="chip-group" id="st-font"></div></div>
+        <div class="setting-box"><div class="setting-title">기본 재생 속도</div><div class="chip-group" id="st-rate"></div></div>
       `;
-      document.getElementById("st-native").onclick = () => {
-        state.settings.preferNativeStream = !state.settings.preferNativeStream;
-        state.useNativeStream = state.settings.preferNativeStream;
-        saveSettings();
-        renderSettingsTab();
-      };
-      document.getElementById("st-audio").onclick = () => {
-        state.settings.audioOnly = !state.settings.audioOnly;
-        state.audioOnly = state.settings.audioOnly;
-        saveSettings();
-        renderSettingsTab();
-      };
-      document.getElementById("st-bg").onclick = () => {
-        state.settings.backgroundPlay = !state.settings.backgroundPlay;
-        saveSettings();
-        renderSettingsTab();
-      };
-      const fg = document.getElementById("st-font-group");
-      [["NORMAL", "보통"], ["LARGE", "크게"], ["XLARGE", "아주 크게"]].forEach(([val, lbl]) => {
+      document.getElementById("st-audio").onclick = () => { state.settings.audioOnly = !state.settings.audioOnly; state.audioOnly = state.settings.audioOnly; saveSettings(); renderSettingsTab(); };
+      document.getElementById("st-native").onclick = () => { state.settings.preferNativeStream = !state.settings.preferNativeStream; state.useNativeStream = state.settings.preferNativeStream; saveSettings(); renderSettingsTab(); };
+      document.getElementById("st-bg").onclick = () => { state.settings.backgroundPlay = !state.settings.backgroundPlay; saveSettings(); renderSettingsTab(); };
+      const fg = document.getElementById("st-font");
+      [["NORMAL", "보통"], ["LARGE", "크게"], ["XLARGE", "아주 크게"]].forEach(([v, l]) => {
         const b = document.createElement("button");
-        b.className = `chip-btn ${state.settings.fontScale === val ? "active" : ""}`;
-        b.textContent = lbl;
-        b.onclick = () => { state.settings.fontScale = val; saveSettings(); renderSettingsTab(); };
+        b.className = `flat-chip-btn ${state.settings.fontScale === v ? "active" : ""}`;
+        b.textContent = l;
+        b.onclick = () => { state.settings.fontScale = v; saveSettings(); renderSettingsTab(); };
         fg.appendChild(b);
       });
-      const rg = document.getElementById("st-rate-group");
+      const rg = document.getElementById("st-rate");
       [1.0, 1.25, 1.5, 2.0].forEach((r) => {
         const b = document.createElement("button");
-        b.className = `chip-btn ${Number(state.settings.defaultRate) === r ? "active" : ""}`;
+        b.className = `flat-chip-btn ${Number(state.settings.defaultRate) === r ? "active" : ""}`;
         b.textContent = `${r}x`;
         b.onclick = () => { state.settings.defaultRate = r; state.playbackRate = r; saveSettings(); renderSettingsTab(); };
         rg.appendChild(b);
       });
     } else if (tab === "topics") {
       el.settingsBody.innerHTML = `
-        <div class="setting-box">
-          <div class="setting-title">시작 시 기본 주제</div>
-          <div class="chip-group" id="st-default-topic"></div>
-        </div>
-        <div class="topic-grid" id="st-topic-cards"></div>
+        <div class="setting-box"><div class="setting-row"><div><div class="setting-title">상단 주제 피드 바 표시</div><div class="setting-sub">인기·음악·정치·경제·과학 채널 전환</div></div><button id="st-tbar" class="topic-pill ${state.settings.showTopicBar ? "active" : ""}">${state.settings.showTopicBar ? "ON" : "OFF"}</button></div></div>
+        <div class="setting-box"><div class="setting-title">시작 시 기본 주제</div><div class="chip-group" id="st-dt"></div></div>
+        <div class="topic-grid" id="st-tgrid"></div>
       `;
-      const dtg = document.getElementById("st-default-topic");
+      document.getElementById("st-tbar").onclick = () => { state.settings.showTopicBar = !state.settings.showTopicBar; saveSettings(); renderSettingsTab(); };
+      const dt = document.getElementById("st-dt");
       TOPICS.slice(0, 5).forEach((t) => {
         const b = document.createElement("button");
-        b.className = `chip-btn ${state.settings.defaultTopic === t.id ? "active" : ""}`;
+        b.className = `flat-chip-btn ${state.settings.defaultTopic === t.id ? "active" : ""}`;
         b.textContent = t.label;
         b.onclick = () => { state.settings.defaultTopic = t.id; saveSettings(); renderSettingsTab(); };
-        dtg.appendChild(b);
+        dt.appendChild(b);
       });
-      const grid = document.getElementById("st-topic-cards");
+      const grid = document.getElementById("st-tgrid");
       TOPICS.forEach((t) => {
         const c = document.createElement("div");
         c.className = "setting-box";
         c.style.cursor = "pointer";
-        c.innerHTML = `
-          <div class="setting-row">
-            <span class="setting-title ${state.activeTopic === t.id ? "accent-text" : ""}">${t.label}</span>
-            <span class="setting-sub">${t.code}</span>
-          </div>
-          <div class="setting-sub">${t.desc}</div>
-        `;
-        c.onclick = () => { el.settingsModal.classList.add("hidden"); loadTopicFeed(t.id); };
+        c.innerHTML = `<div class="setting-row"><span class="setting-title ${state.activeTopic === t.id ? "accent-label" : ""}">${t.label}</span><span class="muted-label">${t.code}</span></div><div class="setting-sub">${t.desc}</div>`;
+        c.onclick = () => { el.settingsModal.classList.add("hidden"); updateBarsUI(); loadTopicFeed(t.id); };
         grid.appendChild(c);
       });
     } else if (tab === "controls") {
       el.settingsBody.innerHTML = `
-        <div class="setting-box">
-          <div class="setting-title">포인트 컬러 테마</div>
-          <div class="chip-group" id="st-accent-group"></div>
-        </div>
-        <div class="setting-box">
-          <div class="setting-title accent-text">키보드 단축키</div>
-          <div class="keycap-row"><span class="keycap">/ 또는 Cmd+K</span><span class="setting-sub">검색창 바로 포커스</span></div>
-          <div class="keycap-row"><span class="keycap">Esc</span><span class="setting-sub">모달 닫기 · 피드로 돌아가기</span></div>
-          <div class="keycap-row"><span class="keycap">링크 붙여넣기</span><span class="setting-sub">유튜브 URL 입력 시 즉시 재생</span></div>
-        </div>
+        <div class="setting-box"><div class="setting-title">포인트 컬러 테마</div><div class="chip-group" id="st-acc"></div></div>
+        <div class="setting-box"><div class="setting-title accent-label">단축키 안내</div><div class="setting-sub">/ 또는 Cmd+K : 검색창 열기 · Esc : 닫기/뒤로</div></div>
       `;
-      const ag = document.getElementById("st-accent-group");
-      [["SIGNAL_ORANGE", "시그널 오렌지"], ["INDIGO", "인디고"]].forEach(([val, lbl]) => {
+      const ag = document.getElementById("st-acc");
+      [["SIGNAL_ORANGE", "시그널 오렌지"], ["INDIGO", "인디고"]].forEach(([v, l]) => {
         const b = document.createElement("button");
-        b.className = `chip-btn ${state.settings.accent === val ? "active" : ""}`;
-        b.textContent = lbl;
-        b.onclick = () => { state.settings.accent = val; saveSettings(); renderSettingsTab(); };
+        b.className = `flat-chip-btn ${state.settings.accent === v ? "active" : ""}`;
+        b.textContent = l;
+        b.onclick = () => { state.settings.accent = v; saveSettings(); renderSettingsTab(); };
         ag.appendChild(b);
       });
     } else {
@@ -1185,50 +1091,22 @@
         ? `남은 시간 ${Math.floor(state.sleepRemainingSec / 60)}분 ${state.sleepRemainingSec % 60}초`
         : "지정한 시간 뒤 재생을 자동으로 정지합니다";
       el.settingsBody.innerHTML = `
-        <div class="setting-box">
-          <div class="setting-title">🌙 취침 타이머</div>
-          <div class="setting-sub">${sleepTxt}</div>
-          <div class="chip-group" id="st-sleep-group"></div>
-        </div>
-        <div class="setting-box">
-          <div class="setting-row">
-            <div class="setting-title">⭐ 내 보관함</div>
-            <div class="chip-group">
-              <button id="st-open-fav" class="chip-btn">⭐ 즐겨찾기</button>
-              <button id="st-open-hist" class="chip-btn">🕒 기록</button>
-              <button id="st-clear-hist" class="chip-btn">기록 비우기</button>
-            </div>
-          </div>
-        </div>
-        <div class="setting-box">
-          <div class="setting-title">커스텀 Piped API 주소 (선택)</div>
-          <div class="setting-sub">비워두면 기본 공개 서버를 자동 사용합니다</div>
-          <div class="setting-row">
-            <input id="st-piped-url" class="flat-input" placeholder="https://api.piped.private.coffee" value="${state.settings.customPipedApi || ""}" />
-            <button id="st-piped-save" class="accent-btn">저장</button>
-          </div>
-        </div>
+        <div class="setting-box"><div class="setting-title">취침 타이머</div><div class="setting-sub">${sleepTxt}</div><div class="chip-group" id="st-sleep"></div></div>
+        <div class="setting-box"><div class="setting-row"><div class="setting-title">내 보관함</div><div class="chip-group"><button id="st-fav" class="flat-chip-btn">⭐ 즐겨찾기</button><button id="st-hist" class="flat-chip-btn">🕒 기록</button><button id="st-clr" class="flat-chip-btn">비우기</button></div></div></div>
+        <div class="setting-box"><div class="setting-title">무광고 스트림 백엔드 URL (선택)</div><div class="setting-sub">맥 web_server.py 주소를 입력하면 원격에서도 100% 무광고 스트림 재생</div><div class="setting-row"><input id="st-backend" class="flat-input" placeholder="http://192.168.x.x:8080" value="${state.settings.customBackendUrl || ""}" /><button id="st-bsave" class="flat-accent-btn">저장</button></div></div>
       `;
-      const sg = document.getElementById("st-sleep-group");
-      [[null, "해제"], [15, "15분"], [30, "30분"], [60, "60분"]].forEach(([mins, lbl]) => {
+      const sg = document.getElementById("st-sleep");
+      [[null, "해제"], [15, "15분"], [30, "30분"], [60, "60분"]].forEach(([m, l]) => {
         const b = document.createElement("button");
-        b.className = "chip-btn";
-        b.textContent = lbl;
-        b.onclick = () => { setSleepTimer(mins); el.settingsModal.classList.add("hidden"); };
+        b.className = "flat-chip-btn";
+        b.textContent = l;
+        b.onclick = () => { setSleepTimer(m); el.settingsModal.classList.add("hidden"); updateBarsUI(); };
         sg.appendChild(b);
       });
-      document.getElementById("st-open-fav").onclick = () => { el.settingsModal.classList.add("hidden"); openLibraryMode("FAVORITES"); };
-      document.getElementById("st-open-hist").onclick = () => { el.settingsModal.classList.add("hidden"); openLibraryMode("HISTORY"); };
-      document.getElementById("st-clear-hist").onclick = () => {
-        state.history = [];
-        saveJson(STORAGE_KEYS.HISTORY, []);
-        showOsd("🕒 시청 기록 삭제 완료");
-      };
-      document.getElementById("st-piped-save").onclick = () => {
-        state.settings.customPipedApi = document.getElementById("st-piped-url").value.trim();
-        saveSettings();
-        showOsd("API 주소 저장 완료");
-      };
+      document.getElementById("st-fav").onclick = () => { el.settingsModal.classList.add("hidden"); openLibraryMode("FAVORITES"); };
+      document.getElementById("st-hist").onclick = () => { el.settingsModal.classList.add("hidden"); openLibraryMode("HISTORY"); };
+      document.getElementById("st-clr").onclick = () => { state.history = []; saveJson(STORAGE_KEYS.HISTORY, []); showOsd("시청 기록 삭제 완료"); };
+      document.getElementById("st-bsave").onclick = () => { state.settings.customBackendUrl = document.getElementById("st-backend").value.trim(); saveSettings(); showOsd("백엔드 주소 저장 완료"); };
     }
   }
 
@@ -1236,94 +1114,78 @@
   // 이벤트 연결
   // =========================================================================
 
-  el.btnSidebarToggle.addEventListener("click", () => {
-    document.body.classList.toggle("sidebar-collapsed");
-  });
-
-  el.ytSidebar.querySelectorAll(".sidebar-item").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      const side = btn.dataset.side;
-      if (side === "FAVORITES") openLibraryMode("FAVORITES");
-      else if (side === "HISTORY") openLibraryMode("HISTORY");
-      else loadTopicFeed(side);
-      window.scrollTo({ top: 0, behavior: "smooth" });
-    });
-  });
-
-  el.brandHome.addEventListener("click", () => {
-    loadTopicFeed("TRENDING");
-    window.scrollTo({ top: 0, behavior: "smooth" });
-  });
+  el.brandHome.addEventListener("click", () => { window.scrollTo(0, 0); loadTopicFeed("TRENDING"); });
   el.btnRefresh.addEventListener("click", refreshCurrentFeed);
-  el.btnContextBack.addEventListener("click", () => loadTopicFeed("TRENDING"));
+  el.btnContextBack.addEventListener("click", () => { window.scrollTo(0, 0); loadTopicFeed("TRENDING"); });
   el.btnLoadMore.addEventListener("click", loadMoreFeed);
 
-  // 상시 검색창 + 연관 검색어
-  el.searchForm.addEventListener("submit", (e) => {
-    e.preventDefault();
-    searchVideos(el.searchInput.value);
-  });
+  function toggleSearchBar() {
+    if (!el.watchView.classList.contains("hidden")) minimizeVideo();
+    const open = el.searchBar.classList.toggle("hidden") === false;
+    updateBarsUI();
+    if (open) {
+      window.scrollTo(0, 0);
+      el.searchInput.focus({ preventScroll: true });
+    } else {
+      hideSuggestions();
+    }
+  }
+
+  el.btnSearchToggle.addEventListener("click", toggleSearchBar);
+  el.btnSearchClose.addEventListener("click", () => { el.searchBar.classList.add("hidden"); hideSuggestions(); updateBarsUI(); });
+  el.searchForm.addEventListener("submit", (e) => { e.preventDefault(); searchVideos(el.searchInput.value); });
   el.searchInput.addEventListener("input", () => {
     const val = el.searchInput.value;
-    el.btnSearchClear.classList.toggle("hidden", !val);
     clearTimeout(state.suggestTimer);
-    if (!val.trim() || extractVideoId(val)) {
-      hideSuggestions();
-      return;
-    }
+    if (!val.trim() || extractVideoId(val)) { hideSuggestions(); return; }
     state.suggestTimer = setTimeout(async () => {
       const list = await apiFetchSuggestions(val);
-      if (document.activeElement === el.searchInput && el.searchInput.value === val) {
-        renderSuggestions(list);
-      }
+      if (document.activeElement === el.searchInput && el.searchInput.value === val) renderSuggestions(list);
     }, 220);
   });
   el.searchInput.addEventListener("blur", () => setTimeout(hideSuggestions, 150));
-  el.btnSearchClear.addEventListener("click", () => {
-    el.searchInput.value = "";
-    el.btnSearchClear.classList.add("hidden");
-    hideSuggestions();
-    el.searchInput.focus();
+
+  function toggleSettingsModal() {
+    const willOpen = el.settingsModal.classList.contains("hidden");
+    el.settingsModal.classList.toggle("hidden", !willOpen);
+    if (willOpen) renderSettingsTab();
+    updateBarsUI();
+  }
+
+  el.btnSettings.addEventListener("click", toggleSettingsModal);
+  el.btnSettingsClose.addEventListener("click", () => { el.settingsModal.classList.add("hidden"); updateBarsUI(); });
+  el.settingsModal.addEventListener("click", (e) => { if (e.target === el.settingsModal) { el.settingsModal.classList.add("hidden"); updateBarsUI(); } });
+  document.querySelectorAll(".sheet-tab").forEach((btn) => {
+    btn.addEventListener("click", () => { state.activeSettingsTab = btn.dataset.tab; renderSettingsTab(); });
   });
 
-  // 설정 모달
-  el.btnSettings.addEventListener("click", () => {
-    el.settingsModal.classList.remove("hidden");
-    renderSettingsTab();
+  // Android PersistentBottomBar 5개 버튼 (흔들림 0%)
+  el.botBack.addEventListener("click", () => {
+    if (!el.settingsModal.classList.contains("hidden")) { el.settingsModal.classList.add("hidden"); updateBarsUI(); }
+    else if (!el.watchView.classList.contains("hidden")) minimizeVideo();
+    else window.scrollTo(0, 0);
   });
-  el.btnSettingsClose.addEventListener("click", () => el.settingsModal.classList.add("hidden"));
-  el.settingsModal.addEventListener("click", (e) => {
-    if (e.target === el.settingsModal) el.settingsModal.classList.add("hidden");
-  });
-  document.querySelectorAll(".settings-tabs button").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      state.activeSettingsTab = btn.dataset.tab;
-      renderSettingsTab();
-    });
-  });
+  el.botHome.addEventListener("click", () => { window.scrollTo(0, 0); loadTopicFeed("TRENDING"); });
+  el.botMusic.addEventListener("click", () => { window.scrollTo(0, 0); loadTopicFeed("MUSIC"); });
+  el.botSearch.addEventListener("click", toggleSearchBar);
+  el.botSettings.addEventListener("click", toggleSettingsModal);
 
-  // 시청 화면 액션
+  // 시청 화면 컨트롤
   el.btnMinimize.addEventListener("click", minimizeVideo);
+  el.miniRestoreArea.addEventListener("click", restoreVideo);
   el.btnMiniRestore.addEventListener("click", restoreVideo);
   el.btnMiniClose.addEventListener("click", closeVideo);
 
-  el.watchChannelBlock.addEventListener("click", () => {
+  el.watchChannelRow.addEventListener("click", () => {
     const ch = el.watchChannel.textContent.trim();
-    if (ch && ch !== "YouTube") {
-      el.searchInput.value = ch;
-      searchVideos(ch);
-    }
+    if (ch && ch !== "YouTube") searchVideos(ch);
   });
 
   el.btnCopyLink.addEventListener("click", async () => {
     if (!state.selectedVideo) return;
     const shareUrl = `${location.origin}${location.pathname}?v=${state.selectedVideo.videoId}`;
-    try {
-      await navigator.clipboard.writeText(shareUrl);
-      showOsd("🔗 BlockTube 공유 링크 복사 완료");
-    } catch {
-      showOsd(shareUrl);
-    }
+    try { await navigator.clipboard.writeText(shareUrl); showOsd("링크 복사 완료"); }
+    catch { showOsd(shareUrl); }
   });
 
   el.btnToggleFav.addEventListener("click", () => {
@@ -1344,46 +1206,39 @@
 
   el.watchDescBox.addEventListener("click", () => {
     const collapsed = el.watchDesc.classList.toggle("collapsed");
-    el.btnToggleDesc.textContent = collapsed ? "...더보기" : "간략히";
+    el.btnToggleDesc.textContent = collapsed ? "▼" : "▲";
   });
 
   el.btnModeToggle.addEventListener("click", () => {
     state.useNativeStream = !state.useNativeStream;
     state.audioOnly = false;
-    updatePlayerToolbarUI();
+    updatePlayerControlsUI();
     if (!state.selectedVideo) return;
     if (state.useNativeStream) {
       const ok = activateNativePlayer(state.selectedVideo._detail, state.selectedVideo);
-      if (ok) showOsd("🛡 무광고 직접 스트림 재생");
-      else {
-        activateEmbedPlayer(state.selectedVideo.videoId);
-        showOsd("정적 웹은 브라우저 보안상 기본 플레이어로 재생됩니다 (완전 무광고: ./run_web.sh 또는 Mac 앱)");
-      }
+      if (ok) showOsd("🛡 무광고 스트림 모드");
+      else { activateEmbedPlayer(state.selectedVideo.videoId); showOsd("직접 스트림 없음 · 기본 플레이어 사용"); }
     } else {
       activateEmbedPlayer(state.selectedVideo.videoId);
-      showOsd("🎬 YouTube 임베드 모드");
+      showOsd("🎬 임베드 모드");
     }
   });
 
   el.btnAudioOnly.addEventListener("click", () => {
     state.audioOnly = !state.audioOnly;
-    updatePlayerToolbarUI();
+    updatePlayerControlsUI();
     if (!state.selectedVideo) return;
     if (state.audioOnly) {
       const ok = activateNativePlayer(state.selectedVideo._detail, state.selectedVideo);
-      if (ok) showOsd("🎧 오디오 전용 무광고 모드");
-      else {
-        state.audioOnly = false;
-        updatePlayerToolbarUI();
-        showOsd("오디오 전용 스트림은 ./run_web.sh 또는 Mac 앱에서 지원됩니다");
-      }
+      if (ok) showOsd("🎧 오디오 전용 (데이터 절약)");
+      else { state.audioOnly = false; updatePlayerControlsUI(); showOsd("오디오 전용은 백엔드(./run_web.sh) 연결 시 지원"); }
     } else if (state.useNativeStream) {
       const ok = activateNativePlayer(state.selectedVideo._detail, state.selectedVideo);
       if (!ok) activateEmbedPlayer(state.selectedVideo.videoId);
-      showOsd("🎬 영상 모드 복귀");
+      showOsd("🎬 영상 + 오디오 모드");
     } else {
       activateEmbedPlayer(state.selectedVideo.videoId);
-      showOsd("🎬 영상 모드 복귀");
+      showOsd("🎬 영상 + 오디오 모드");
     }
   });
 
@@ -1391,111 +1246,88 @@
     state.repeatOne = !state.repeatOne;
     el.nativeVideo.loop = state.repeatOne;
     el.nativeAudio.loop = state.repeatOne;
-    updatePlayerToolbarUI();
+    updatePlayerControlsUI();
     showOsd(state.repeatOne ? "🔁 1곡/영상 반복 ON" : "반복 재생 OFF");
   });
 
   el.btnSpeed.addEventListener("click", () => {
     const rates = [1.0, 1.25, 1.5, 2.0];
-    const idx = rates.indexOf(state.playbackRate);
-    state.playbackRate = rates[(idx + 1) % rates.length];
+    state.playbackRate = rates[(rates.indexOf(state.playbackRate) + 1) % rates.length];
     el.nativeVideo.playbackRate = state.playbackRate;
     el.nativeAudio.playbackRate = state.playbackRate;
-    updatePlayerToolbarUI();
+    updatePlayerControlsUI();
     showOsd(`재생 속도 ${state.playbackRate}x`);
   });
 
   el.btnMoreRelated.addEventListener("click", async () => {
     if (!state.selectedVideo || el.btnMoreRelated.disabled) return;
     state.relatedMoreStep += 1;
-    el.btnMoreRelated.textContent = "불러오는 중...";
+    el.btnMoreRelated.textContent = "추천 동영상 더 불러오는 중...";
     el.btnMoreRelated.disabled = true;
     const suffix = FEED_SUFFIXES[(state.relatedMoreStep - 1) % FEED_SUFFIXES.length];
     const more = await apiFetchSearch(`${state.selectedVideo.title.slice(0, 24)} ${suffix}`);
-    el.btnMoreRelated.textContent = "관련 영상 더 보기";
+    el.btnMoreRelated.textContent = "추천 동영상 더 불러오기";
     el.btnMoreRelated.disabled = false;
     const seen = new Set([state.selectedVideo.videoId, ...state.relatedVideos.map((v) => v.videoId)]);
     const added = more.filter((v) => !seen.has(v.videoId));
     if (added.length) {
       state.relatedVideos.push(...added);
-      renderRelatedList(added, true);
+      renderGrid(el.relatedGrid, added, true);
     }
   });
 
+  // 미니 플레이어 진행률 동기화 (네이티브 스트림 재생 시)
+  function syncMiniProgress(media) {
+    if (media.duration && Number.isFinite(media.duration) && media.duration > 0) {
+      el.miniProgressFill.style.width = `${Math.min(100, (media.currentTime / media.duration) * 100)}%`;
+    }
+  }
+  el.nativeVideo.addEventListener("timeupdate", () => syncMiniProgress(el.nativeVideo));
+  el.nativeAudio.addEventListener("timeupdate", () => syncMiniProgress(el.nativeAudio));
   el.nativeVideo.addEventListener("ended", playNextAuto);
   el.nativeAudio.addEventListener("ended", playNextAuto);
 
-  // 무한 스크롤 (IntersectionObserver + scroll 이중 감지)
+  // 무한 스크롤 자동 업데이트 (피드 + 관련 동영상)
   if ("IntersectionObserver" in window) {
-    const feedObserver = new IntersectionObserver(
+    new IntersectionObserver(
       (entries) => {
-        if (entries.some((e) => e.isIntersecting)) {
-          if (!el.feedView.classList.contains("hidden") && state.libraryMode === "NONE" && state.feedVideos.length) {
-            loadMoreFeed();
-          }
+        if (entries.some((e) => e.isIntersecting) && !el.feedView.classList.contains("hidden") && state.libraryMode === "NONE" && state.feedVideos.length) {
+          loadMoreFeed();
         }
       },
       { rootMargin: "650px 0px" }
-    );
-    feedObserver.observe(el.btnLoadMore);
+    ).observe(el.btnLoadMore);
 
-    const relObserver = new IntersectionObserver(
+    new IntersectionObserver(
       (entries) => {
-        if (entries.some((e) => e.isIntersecting)) {
-          if (!el.watchView.classList.contains("hidden") && state.selectedVideo && !el.btnMoreRelated.disabled) {
-            el.btnMoreRelated.click();
-          }
+        if (entries.some((e) => e.isIntersecting) && !el.watchView.classList.contains("hidden") && state.selectedVideo && !el.btnMoreRelated.disabled) {
+          el.btnMoreRelated.click();
         }
       },
-      { rootMargin: "400px 0px" }
-    );
-    relObserver.observe(el.btnMoreRelated);
+      { rootMargin: "450px 0px" }
+    ).observe(el.btnMoreRelated);
   }
 
-  window.addEventListener(
-    "scroll",
-    () => {
-      if (el.feedView.classList.contains("hidden")) return;
-      if (state.libraryMode !== "NONE" || state.isLoadingMore || !state.feedVideos.length) return;
-      const scrollBottom = window.innerHeight + window.scrollY;
-      if (document.documentElement.scrollHeight - scrollBottom < 650) loadMoreFeed();
-    },
-    { passive: true }
-  );
-
-  // 모바일 하단 2D 5탭 바 (흔들림 방지를 위해 smooth 스크롤 제거 및 즉시 이동)
-  el.mobNavHome?.addEventListener("click", () => { window.scrollTo(0, 0); loadTopicFeed("TRENDING"); });
-  el.mobNavMusic?.addEventListener("click", () => { window.scrollTo(0, 0); loadTopicFeed("MUSIC"); });
-  el.mobNavSearch?.addEventListener("click", () => {
-    window.scrollTo(0, 0);
-    el.searchInput.focus({ preventScroll: true });
-    el.searchInput.select();
-  });
-  el.mobNavFav?.addEventListener("click", () => { window.scrollTo(0, 0); openLibraryMode("FAVORITES"); });
-  el.mobNavHist?.addEventListener("click", () => { window.scrollTo(0, 0); openLibraryMode("HISTORY"); });
-
-  // 전역 단축키 (YouTube 동일: / 또는 Cmd+K로 검색창 포커스)
   window.addEventListener("keydown", (e) => {
-    const typing = document.activeElement?.tagName === "INPUT" || document.activeElement?.tagName === "TEXTAREA";
+    const typing = document.activeElement?.tagName === "INPUT";
     if (((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") || (!typing && e.key === "/")) {
       e.preventDefault();
-      el.searchInput.focus();
-      el.searchInput.select();
+      if (el.searchBar.classList.contains("hidden")) toggleSearchBar();
+      else el.searchInput.focus();
       return;
     }
     if (e.key === "Escape") {
-      hideSuggestions();
-      if (!el.settingsModal.classList.contains("hidden")) el.settingsModal.classList.add("hidden");
+      if (!el.settingsModal.classList.contains("hidden")) { el.settingsModal.classList.add("hidden"); updateBarsUI(); }
+      else if (!el.searchBar.classList.contains("hidden")) { el.searchBar.classList.add("hidden"); hideSuggestions(); updateBarsUI(); }
       else if (!el.watchView.classList.contains("hidden")) minimizeVideo();
     }
   });
 
-  // 초기 실행 (?v=VIDEO_ID 지원)
   const params = new URLSearchParams(window.location.search);
   const initialVid = extractVideoId(params.get("v") || "");
 
   applyTheme();
-  buildTopicNav();
+  buildTopicBar();
   loadTopicFeed(state.activeTopic);
   if (initialVid) {
     openVideo({
@@ -1506,7 +1338,7 @@
       viewCountText: "",
       publishedTimeText: "",
       durationText: "",
-      thumbnailUrl: `https://i.ytimg.com/vi/${initialVid}/hqdefault.jpg`,
+      thumbnailUrl: ytThumbUrl(initialVid),
     });
   }
 })();
