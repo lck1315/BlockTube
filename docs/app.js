@@ -1314,11 +1314,55 @@
     el.ytIframe.src = `https://www.youtube-nocookie.com/embed/${videoId}?autoplay=1&rel=0&modestbranding=1${loopParams}`;
   }
 
+  function startMediaAutoPlay(mediaEl, token, onNotAllowed) {
+    mediaEl.autoplay = true;
+    const tryPlay = () => {
+      if (token !== state.videoToken) return;
+      const p = mediaEl.play();
+      if (p && typeof p.catch === "function") {
+        p.catch((err) => {
+          if (token !== state.videoToken) return;
+          if (err && err.name === "NotAllowedError" && typeof onNotAllowed === "function") {
+            onNotAllowed();
+          }
+        });
+      }
+    };
+    tryPlay();
+    const onCanPlay = () => {
+      if (token !== state.videoToken) return;
+      if (mediaEl.paused) tryPlay();
+    };
+    mediaEl.addEventListener("canplay", onCanPlay, { once: true });
+  }
+
+  function bindOneTapResumeAudio(token) {
+    const resume = () => {
+      if (token !== state.videoToken) return;
+      if (state.isDualSync) {
+        el.nativeAudio.muted = false;
+        if (Number.isFinite(el.nativeVideo.currentTime)) {
+          el.nativeAudio.currentTime = el.nativeVideo.currentTime;
+        }
+        el.nativeAudio.play().catch(() => {});
+        if (el.nativeVideo.paused) el.nativeVideo.play().catch(() => {});
+      } else if (!state.audioOnly) {
+        el.nativeVideo.muted = false;
+        if (el.nativeVideo.paused) el.nativeVideo.play().catch(() => {});
+      } else {
+        el.nativeAudio.muted = false;
+        if (el.nativeAudio.paused) el.nativeAudio.play().catch(() => {});
+      }
+    };
+    document.addEventListener("pointerdown", resume, { once: true, capture: true });
+  }
+
   function activateNativePlayer(detail, video) {
     el.ytIframe.src = "about:blank";
     el.ytIframe.classList.add("hidden");
     el.playerLoading.classList.add("hidden");
     state.isDualSync = false;
+    const token = state.videoToken;
 
     if (state.audioOnly && detail?.audioUrl) {
       el.nativeVideo.pause();
@@ -1329,7 +1373,10 @@
       el.nativeAudio.muted = false;
       el.nativeAudio.playbackRate = state.playbackRate;
       el.nativeAudio.loop = state.repeatOne;
-      el.nativeAudio.play().catch(() => {});
+      startMediaAutoPlay(el.nativeAudio, token, () => {
+        showOsd("🔊 오디오 재생을 위해 화면을 한 번 눌러주세요");
+        bindOneTapResumeAudio(token);
+      });
       return true;
     }
 
@@ -1349,10 +1396,25 @@
       el.nativeAudio.playbackRate = state.playbackRate;
       el.nativeAudio.loop = state.repeatOne;
 
-      el.nativeVideo.play().catch(() => {});
-      el.nativeAudio.play().catch(() => {
-        el.nativeVideo.pause();
+      // 비디오는 무음이라 브라우저 정책과 무관하게 즉시 자동재생, 오디오는 준비 즉시 동기 재생
+      startMediaAutoPlay(el.nativeVideo, token);
+      startMediaAutoPlay(el.nativeAudio, token, () => {
+        showOsd("🔊 소리를 켜려면 화면을 한 번 눌러주세요");
+        bindOneTapResumeAudio(token);
       });
+      el.nativeAudio.addEventListener(
+        "canplay",
+        () => {
+          if (token !== state.videoToken || !state.isDualSync) return;
+          if (Math.abs(el.nativeVideo.currentTime - el.nativeAudio.currentTime) > 0.3) {
+            el.nativeAudio.currentTime = el.nativeVideo.currentTime;
+          }
+          if (!el.nativeVideo.paused && el.nativeAudio.paused) {
+            el.nativeAudio.play().catch(() => {});
+          }
+        },
+        { once: true }
+      );
       applyCaptionTrack(detail.selectedCaption || null);
       return true;
     }
@@ -1365,7 +1427,13 @@
       el.nativeVideo.src = videoUrl;
       el.nativeVideo.playbackRate = state.playbackRate;
       el.nativeVideo.loop = state.repeatOne;
-      el.nativeVideo.play().catch(() => {});
+      startMediaAutoPlay(el.nativeVideo, token, () => {
+        // 유음 자동재생이 차단된 브라우저에서는 무음으로 즉시 시작 후 터치 시 소리 켜기
+        el.nativeVideo.muted = true;
+        el.nativeVideo.play().catch(() => {});
+        showOsd("🔇 자동재생 중 · 화면을 누르면 소리가 켜집니다");
+        bindOneTapResumeAudio(token);
+      });
       applyCaptionTrack(detail.selectedCaption || null);
       return true;
     }
@@ -1373,7 +1441,6 @@
   }
 
   async function openVideo(video) {
-    unlockMediaElements();
     if (state.selectedVideo?.videoId === video.videoId && state.isMinimized) {
       restoreVideo();
       return;
@@ -1412,6 +1479,7 @@
 
     const token = ++state.videoToken;
     stopAllMedia();
+    unlockMediaElements();
     el.ytIframe.classList.add("hidden");
     el.playerLoading.textContent = "🛡 무광고 스트림 연결 중...";
     el.playerLoading.classList.remove("hidden");
@@ -1450,9 +1518,7 @@
       if (backendStream.viewCountText || backendStream.publishedTimeText || backendStream.uploadDateText) {
         el.watchMeta.textContent = buildMetaText(backendStream.viewCountText, backendStream.publishedTimeText, backendStream.uploadDateText);
       }
-      if (backendStream.description) {
-        el.watchDesc.textContent = backendStream.description;
-      }
+      el.watchDesc.textContent = backendStream.description || "설명이 없습니다.";
       if (Array.isArray(backendStream.relatedVideos) && backendStream.relatedVideos.length) {
         state.relatedVideos = backendStream.relatedVideos;
         renderGrid(el.relatedGrid, state.relatedVideos, false);
