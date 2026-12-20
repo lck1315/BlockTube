@@ -303,6 +303,63 @@ button {
   border-radius: 3px;
 }
 
+.card-body {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.channel-avatar {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  background: #e62117;
+  color: #ffffff;
+  font-size: 10px;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  border: 1px solid rgba(255, 61, 50, 0.5);
+}
+
+.channel-avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.card-text-col {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.channel-line {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.yt-symbol {
+  width: 14px;
+  height: 10px;
+  border-radius: 2.5px;
+  background: #ff0000;
+  color: #ffffff;
+  font-size: 7px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
 .card-title {
   font-size: calc(13px * var(--font-scale));
   font-weight: 600;
@@ -900,9 +957,7 @@ button {
     border-radius: 0;
   }
 
-  .video-card .card-title,
-  .video-card .card-channel,
-  .video-card .card-meta {
+  .video-card .card-body {
     padding: 0 10px;
   }
 

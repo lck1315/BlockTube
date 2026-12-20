@@ -23,14 +23,23 @@ from .widgets import ClickableSlider, ThumbnailLoader
 
 
 class _DoubleClickVideoWidget(QVideoWidget):
-    """더블클릭 시 전체화면, 클릭 시 재생/일시정지를 지원하는 비디오 위젯."""
+    """유튜브 앱 스타일 좌(-10초) / 중(전체화면) / 우(+10초) 더블클릭 제스처 지원."""
 
-    double_clicked = Signal()
+    double_clicked_center = Signal()
+    double_clicked_left = Signal()
+    double_clicked_right = Signal()
     single_clicked = Signal()
 
     def mouseDoubleClickEvent(self, event: QMouseEvent) -> None:
         if event.button() == Qt.MouseButton.LeftButton:
-            self.double_clicked.emit()
+            w = max(1.0, float(self.width()))
+            x = float(event.position().x())
+            if x < w * 0.33:
+                self.double_clicked_left.emit()
+            elif x > w * 0.67:
+                self.double_clicked_right.emit()
+            else:
+                self.double_clicked_center.emit()
             event.accept()
             return
         super().mouseDoubleClickEvent(event)
@@ -61,6 +70,9 @@ class NativeVideoPlayer(QWidget):
     audio_track_cycle_requested = Signal()
     volume_changed = Signal(int)
     retry_requested = Signal()
+    seek_osd_requested = Signal(str)
+    progress_changed = Signal(float)
+    auto_recover_requested = Signal()
 
     def __init__(self, parent: Optional[QWidget] = None):
         super().__init__(parent)
@@ -74,6 +86,7 @@ class NativeVideoPlayer(QWidget):
         self._playback_rate: float = 1.0
         self._duration_ms: int = 0
         self._is_fullscreen: bool = False
+        self._auto_recovered_once: bool = False
 
         # 메인 플레이어 (비디오 또는 통합 스트림)
         self.video_player = QMediaPlayer(self)
@@ -272,7 +285,9 @@ class NativeVideoPlayer(QWidget):
         root.addWidget(self.controls)
 
     def _connect_signals(self) -> None:
-        self.video_widget.double_clicked.connect(self.fullscreen_requested.emit)
+        self.video_widget.double_clicked_center.connect(self.fullscreen_requested.emit)
+        self.video_widget.double_clicked_left.connect(self._on_double_tap_left)
+        self.video_widget.double_clicked_right.connect(self._on_double_tap_right)
         self.video_player.positionChanged.connect(self._on_position_changed)
         self.video_player.durationChanged.connect(self._on_duration_changed)
         self.video_player.playbackStateChanged.connect(self._on_playback_state_changed)
@@ -289,6 +304,7 @@ class NativeVideoPlayer(QWidget):
 
     def set_loading(self, video: YouTubeVideoItem) -> None:
         self._video_item = video
+        self._auto_recovered_once = False
         self.stop()
         self.status_label.setText(f"'{video.title[:36]}' 불러오는 중...")
         self.retry_btn.setVisible(False)
@@ -515,9 +531,11 @@ class NativeVideoPlayer(QWidget):
     def _update_time_ui(self, pos_ms: int) -> None:
         self.time_cur_label.setText(format_duration_sec(pos_ms // 1000) or "0:00")
         if not self._is_seeking and self._duration_ms > 0:
-            frac = int((pos_ms / self._duration_ms) * 1000)
+            ratio = max(0.0, min(1.0, pos_ms / self._duration_ms))
+            self.progress_changed.emit(ratio)
+            frac = int(ratio * 1000)
             self.seek_slider.blockSignals(True)
-            self.seek_slider.setValue(max(0, min(1000, frac)))
+            self.seek_slider.setValue(frac)
             self.seek_slider.blockSignals(False)
 
     def _on_duration_changed(self, dur: int) -> None:
@@ -563,8 +581,20 @@ class NativeVideoPlayer(QWidget):
         else:
             self.playback_ended.emit()
 
+    def _on_double_tap_left(self) -> None:
+        self.seek_by(-10_000)
+        self.seek_osd_requested.emit("⏪ -10초")
+
+    def _on_double_tap_right(self) -> None:
+        self.seek_by(10_000)
+        self.seek_osd_requested.emit("⏩ +10초")
+
     def _on_error(self, error, error_string: str) -> None:
         if error != QMediaPlayer.Error.NoError:
+            if not self._auto_recovered_once and self._video_item is not None:
+                self._auto_recovered_once = True
+                self.auto_recover_requested.emit()
+                return
             self.set_error(f"재생 오류가 발생했습니다: {error_string or '스트림 연결 실패'}")
 
     @staticmethod

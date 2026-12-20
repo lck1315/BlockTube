@@ -43,6 +43,7 @@ class SettingsDialog(QDialog):
     open_history_requested = Signal()
     clear_history_requested = Signal()
     clear_cache_requested = Signal()
+    update_extractor_requested = Signal()
 
     def __init__(
         self,
@@ -504,6 +505,40 @@ class SettingsDialog(QDialog):
         cp_btn.clicked.connect(self.clear_cache_requested.emit)
         cp_row.addWidget(cp_btn)
         layout.addWidget(cache_panel)
+
+        # 5. 유튜브 추출기(yt-dlp) 최신 업데이트
+        upd_panel = QFrame()
+        upd_panel.setObjectName("FlatSubPanel")
+        up_row = QHBoxLayout(upd_panel)
+        up_row.setContentsMargins(12, 10, 12, 10)
+        up_col = QVBoxLayout()
+        up_t = QLabel("🔄 유튜브 추출기(yt-dlp) 업데이트")
+        up_t.setProperty("role", "cardTitle")
+        up_s = QLabel("재생이 안 될 때 최신 유튜브 추출기로 즉시 업데이트합니다")
+        up_s.setProperty("role", "secondary")
+        up_col.addWidget(up_t)
+        up_col.addWidget(up_s)
+        up_row.addLayout(up_col, 1)
+
+        up_btn = QPushButton("업데이트 확인")
+        up_btn.setProperty("accent", True)
+        up_btn.clicked.connect(lambda: (self.update_extractor_requested.emit(), self.accept()))
+        up_row.addWidget(up_btn)
+        layout.addWidget(upd_panel)
+
+        # 6. 버전 푸터
+        footer = QFrame()
+        footer.setObjectName("FlatSubPanel")
+        f_row = QHBoxLayout(footer)
+        f_row.setContentsMargins(12, 8, 12, 8)
+        f_left = QLabel("BlockTube v1.0 · macOS Native Edition")
+        f_left.setProperty("role", "muted")
+        f_right = QLabel("네이티브 무광고 스트리밍 활성")
+        f_right.setObjectName("AdBlockBadge")
+        f_row.addWidget(f_left)
+        f_row.addStretch()
+        f_row.addWidget(f_right)
+        layout.addWidget(footer)
 
         layout.addStretch()
         return w

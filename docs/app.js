@@ -270,6 +270,7 @@
       videoId,
       title: item.title || "제목 없음",
       channelName: item.uploaderName || "YouTube",
+      channelAvatarUrl: item.uploaderAvatar || "",
       viewCountText: item.views >= 0 ? formatKoreanViews(item.views) : "",
       publishedTimeText: item.uploadedDate || "",
       durationText: formatDuration(item.duration),
@@ -399,15 +400,26 @@
     const card = document.createElement("article");
     card.className = "video-card";
     const meta = [video.viewCountText, video.publishedTimeText].filter(Boolean).join(" · ") || "YouTube";
+    const avatarHtml = video.channelAvatarUrl
+      ? `<img loading="lazy" src="${video.channelAvatarUrl}" alt="" onerror="this.remove()" />`
+      : "▶";
 
     card.innerHTML = `
       <div class="thumb-wrap">
         <img loading="lazy" src="${video.thumbnailUrl}" alt="" />
         ${video.durationText ? `<span class="duration-badge">${video.durationText}</span>` : ""}
       </div>
-      <div class="card-title"></div>
-      <div class="card-channel"></div>
-      <div class="card-meta"></div>
+      <div class="card-body">
+        <div class="channel-avatar">${avatarHtml}</div>
+        <div class="card-text-col">
+          <div class="card-title"></div>
+          <div class="channel-line">
+            <span class="yt-symbol">▶</span>
+            <span class="card-channel"></span>
+          </div>
+          <div class="card-meta"></div>
+        </div>
+      </div>
     `;
     card.querySelector(".card-title").textContent = video.title;
     card.querySelector(".card-channel").textContent = video.channelName;
@@ -1252,6 +1264,21 @@
 
   el.nativeVideo.addEventListener("ended", playNextAuto);
   el.nativeAudio.addEventListener("ended", playNextAuto);
+
+  // 유튜브 앱처럼 스크롤이 하단에 가까워지면 자동으로 다음 추천 영상 업데이트
+  window.addEventListener(
+    "scroll",
+    () => {
+      if (el.feedView.classList.contains("hidden")) return;
+      if (state.libraryMode !== "NONE" || state.isLoadingMore || !state.feedVideos.length) return;
+      const scrollBottom = window.innerHeight + window.scrollY;
+      const docHeight = document.documentElement.scrollHeight;
+      if (docHeight - scrollBottom < 320) {
+        loadMoreFeed();
+      }
+    },
+    { passive: true }
+  );
 
   // 스마트폰 하단 고정 네비게이션 바 클릭 연결
   el.mobNavHome?.addEventListener("click", () => {

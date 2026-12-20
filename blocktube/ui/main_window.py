@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import subprocess
+import sys
 from concurrent.futures import ThreadPoolExecutor
 from typing import List, Optional
 
@@ -13,6 +15,7 @@ from PySide6.QtWidgets import (
     QLabel,
     QLineEdit,
     QMainWindow,
+    QProgressBar,
     QPushButton,
     QScrollArea,
     QSizePolicy,
@@ -36,14 +39,15 @@ from ..storage import LibraryStore, SettingsStore, clear_disk_cache
 from ..theme import build_stylesheet
 from .player_widget import NativeVideoPlayer
 from .settings_dialog import SettingsDialog
-from .widgets import RelatedVideoRow, ThumbnailLoader, VideoCard
+from .widgets import ChannelAvatar, RelatedVideoRow, ThumbnailLoader, VideoCard
 
 
 class _WorkerSignals(QObject):
     feed_loaded = Signal(int, list, bool)  # token, items, append
-    stream_loaded = Signal(int, object)    # token, YouTubeStreamInfo | None
+    stream_loaded = Signal(int, object, int)    # token, YouTubeStreamInfo | None, start_pos_ms
     detail_loaded = Signal(int, object)    # token, YouTubeVideoDetail | None
     more_related_loaded = Signal(int, list)
+    osd_message = Signal(str)
 
 
 TRENDING_DIVERSE_QUERIES = [
@@ -86,6 +90,9 @@ class BlockTubeMainWindow(QMainWindow):
         self._signals.stream_loaded.connect(self._on_stream_loaded)
         self._signals.detail_loaded.connect(self._on_detail_loaded)
         self._signals.more_related_loaded.connect(self._on_more_related_loaded)
+        self._signals.osd_message.connect(self.show_osd)
+        self._applied_quality: str = self.settings.max_quality
+        self._applied_audio_lang: str = self.settings.audio_language_mode
 
         # 상태
         self.active_topic: TopicCategory = self.settings.default_topic_enum
@@ -270,13 +277,29 @@ class BlockTubeMainWindow(QMainWindow):
         self.main_stack.addWidget(self._build_watch_page())
         self.root_layout.addWidget(self.main_stack, 1)
 
-        # 6. 미니 플레이어 바 (최소화 시 하단 표시)
+        # 6. 미니 플레이어 바 (상단 2px 실시간 진행률 바 포함 — 유튜브 앱 스타일)
         self.mini_bar = QFrame()
         self.mini_bar.setObjectName("MiniPlayerBar")
         self.mini_bar.setVisible(False)
-        mini_layout = QHBoxLayout(self.mini_bar)
+        mini_outer = QVBoxLayout(self.mini_bar)
+        mini_outer.setContentsMargins(0, 0, 0, 0)
+        mini_outer.setSpacing(0)
+
+        self.mini_progress = QProgressBar()
+        self.mini_progress.setRange(0, 1000)
+        self.mini_progress.setValue(0)
+        self.mini_progress.setTextVisible(False)
+        self.mini_progress.setFixedHeight(3)
+        self.mini_progress.setStyleSheet(
+            "QProgressBar { background: #333333; border: none; } "
+            "QProgressBar::chunk { background: #FF5A1F; }"
+        )
+        mini_outer.addWidget(self.mini_progress)
+
+        mini_layout = QHBoxLayout()
         mini_layout.setContentsMargins(12, 6, 12, 6)
         mini_layout.setSpacing(10)
+        mini_outer.addLayout(mini_layout)
 
         self.mini_thumb = QLabel()
         self.mini_thumb.setFixedSize(72, 40)
@@ -381,6 +404,9 @@ class BlockTubeMainWindow(QMainWindow):
         self.player.audio_track_cycle_requested.connect(self.cycle_audio_track)
         self.player.volume_changed.connect(self._on_volume_changed)
         self.player.retry_requested.connect(self._retry_current_video)
+        self.player.seek_osd_requested.connect(self.show_osd)
+        self.player.progress_changed.connect(self._on_player_progress)
+        self.player.auto_recover_requested.connect(self._auto_recover_current_video)
         left_col.addWidget(self.player, 1)
 
         # 영상 정보 패널
@@ -408,6 +434,10 @@ class BlockTubeMainWindow(QMainWindow):
         info_layout.addLayout(title_row)
 
         meta_row = QHBoxLayout()
+        meta_row.setSpacing(8)
+        self.watch_channel_avatar = ChannelAvatar("", size=28, parent=self)
+        meta_row.addWidget(self.watch_channel_avatar)
+
         self.watch_channel_label = QLabel("")
         self.watch_channel_label.setProperty("role", "accent")
         meta_row.addWidget(self.watch_channel_label)
@@ -473,6 +503,11 @@ class BlockTubeMainWindow(QMainWindow):
             app.setStyleSheet(qss)
         self.top_bar.setVisible(self.settings.show_topic_bar and not self.is_fullscreen_mode)
         self.player.set_fill_aspect(self.settings.fill_aspect_ratio)
+        primary = self.settings.accent_enum.primary
+        self.mini_progress.setStyleSheet(
+            f"QProgressBar {{ background: #333333; border: none; }} "
+            f"QProgressBar::chunk {{ background: {primary}; }}"
+        )
 
     def _setup_shortcuts(self) -> None:
         QShortcut(QKeySequence("Ctrl+K"), self, self.toggle_search_bar)
@@ -920,10 +955,13 @@ class BlockTubeMainWindow(QMainWindow):
 
         self.watch_title_label.setText(video.title)
         self.watch_channel_label.setText(video.channel_name)
+        if video.channel_avatar_url:
+            ThumbnailLoader.instance().load(video.channel_avatar_url, self.watch_channel_avatar.set_avatar)
         meta_parts = [p for p in (video.view_count_text, video.published_time_text) if p]
         self.watch_meta_label.setText(" · ".join(meta_parts))
         self._update_favorite_button()
 
+        self.mini_progress.setValue(0)
         self.mini_title.setText(video.title)
         self.mini_channel.setText(video.channel_name)
         ThumbnailLoader.instance().load(video.thumbnail_url, self._set_mini_thumb)
@@ -944,7 +982,7 @@ class BlockTubeMainWindow(QMainWindow):
                 audio_language_mode=audio_mode,
                 audio_only=audio_only,
             )
-            self._signals.stream_loaded.emit(token, stream)
+            self._signals.stream_loaded.emit(token, stream, 0)
 
         def fetch_detail():
             detail = YouTubeExtractor.fetch_video_detail(video.video_id)
@@ -953,7 +991,30 @@ class BlockTubeMainWindow(QMainWindow):
         self._executor.submit(fetch_stream)
         self._executor.submit(fetch_detail)
 
-    def _on_stream_loaded(self, token: int, stream: Optional[YouTubeStreamInfo]) -> None:
+    def _reload_stream_preserving_position(self) -> None:
+        """화질·음성 언어 변경 또는 스트림 자동 복구 시 현재 재생 위치를 유지한 채 재연결합니다."""
+        if not self.selected_video:
+            return
+        pos_ms = max(0, self.player.current_position_ms())
+        self._video_token += 1
+        token = self._video_token
+        vid = self.selected_video.video_id
+        max_h = self.settings.max_quality_enum.height_px
+        audio_mode = self.settings.audio_language_enum
+        audio_only = self.settings.audio_only_mode
+
+        def task():
+            stream = YouTubeExtractor.fetch_playable_stream(
+                vid,
+                max_height_px=max_h,
+                audio_language_mode=audio_mode,
+                audio_only=audio_only,
+            )
+            self._signals.stream_loaded.emit(token, stream, pos_ms)
+
+        self._executor.submit(task)
+
+    def _on_stream_loaded(self, token: int, stream: Optional[YouTubeStreamInfo], start_pos_ms: int = 0) -> None:
         if token != self._video_token:
             return
         if stream is None:
@@ -964,7 +1025,15 @@ class BlockTubeMainWindow(QMainWindow):
             stream,
             audio_only=self.settings.audio_only_mode,
             playback_rate=self.playback_rate,
+            start_pos_ms=start_pos_ms,
         )
+
+    def _on_player_progress(self, ratio: float) -> None:
+        self.mini_progress.setValue(int(max(0.0, min(1.0, ratio)) * 1000))
+
+    def _auto_recover_current_video(self) -> None:
+        self.show_osd("↻ 스트림 자동 복구 중...")
+        self._reload_stream_preserving_position()
 
     def _on_detail_loaded(self, token: int, detail: Optional[YouTubeVideoDetail]) -> None:
         if token != self._video_token or detail is None:
@@ -1227,6 +1296,7 @@ class BlockTubeMainWindow(QMainWindow):
         dlg.open_history_requested.connect(lambda: self.open_library_mode(LibraryViewMode.HISTORY))
         dlg.clear_history_requested.connect(self._clear_history)
         dlg.clear_cache_requested.connect(self._clear_cache)
+        dlg.update_extractor_requested.connect(self._update_extractor)
         dlg.exec()
 
     def _on_settings_updated(self) -> None:
@@ -1234,6 +1304,38 @@ class BlockTubeMainWindow(QMainWindow):
         self.playback_rate = self.settings.default_playback_rate
         self.player.set_playback_rate(self.playback_rate)
         self._apply_theme()
+
+        quality_changed = self.settings.max_quality != self._applied_quality
+        lang_changed = self.settings.audio_language_mode != self._applied_audio_lang
+        self._applied_quality = self.settings.max_quality
+        self._applied_audio_lang = self.settings.audio_language_mode
+        if (quality_changed or lang_changed) and self.selected_video is not None:
+            self.show_osd("↻ 변경된 화질/음성 설정 적용 중...")
+            self._reload_stream_preserving_position()
+
+    def _update_extractor(self) -> None:
+        """yt-dlp 추출기를 최신 버전으로 업데이트합니다."""
+        if getattr(sys, "frozen", False):
+            self.show_osd("독립 앱 모드: 최신 버전은 build_app.sh로 재빌드해 주세요")
+            return
+        self.show_osd("🔄 yt-dlp 최신 버전 확인 및 업데이트 중...")
+
+        def task():
+            try:
+                res = subprocess.run(
+                    [sys.executable, "-m", "pip", "install", "--upgrade", "yt-dlp"],
+                    capture_output=True,
+                    text=True,
+                    timeout=90,
+                )
+                if res.returncode == 0:
+                    self._signals.osd_message.emit("✅ yt-dlp 최신 업데이트 완료! (재시작 권장)")
+                else:
+                    self._signals.osd_message.emit("⚠️ 업데이트 실패 — 네트워크를 확인해 주세요")
+            except Exception:
+                self._signals.osd_message.emit("⚠️ 업데이트 중 오류가 발생했습니다")
+
+        self._executor.submit(task)
 
     def set_sleep_timer(self, minutes: Optional[int]) -> None:
         self._sleep_timer.stop()

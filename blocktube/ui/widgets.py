@@ -7,7 +7,7 @@ from typing import Dict, Optional
 
 import requests
 from PySide6.QtCore import QObject, QSize, Qt, Signal
-from PySide6.QtGui import QCursor, QMouseEvent, QPixmap
+from PySide6.QtGui import QCursor, QMouseEvent, QPainter, QPainterPath, QPixmap
 from PySide6.QtWidgets import (
     QFrame,
     QHBoxLayout,
@@ -174,8 +174,52 @@ class ThumbnailBox(QLabel):
         self._position_badge()
 
 
+class ChannelAvatar(QLabel):
+    """유튜브 스타일 원형 채널 아바타 (이미지 없을 시 빨간 YouTube 심볼 폴백)."""
+
+    def __init__(self, avatar_url: str = "", size: int = 28, parent: Optional[QWidget] = None):
+        super().__init__(parent)
+        self._size = size
+        self.setFixedSize(size, size)
+        self.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.setText("▶")
+        self.setStyleSheet(
+            f"background-color: #E62117; color: #FFFFFF; border-radius: {size // 2}px; "
+            f"font-size: {max(9, size // 3)}px; font-weight: 700;"
+        )
+        if avatar_url:
+            ThumbnailLoader.instance().load(avatar_url, self.set_avatar)
+
+    def set_avatar(self, pixmap: QPixmap) -> None:
+        if pixmap.isNull():
+            return
+        scaled = pixmap.scaled(
+            self._size,
+            self._size,
+            Qt.AspectRatioMode.KeepAspectRatioByExpanding,
+            Qt.TransformationMode.SmoothTransformation,
+        )
+        x = max(0, (scaled.width() - self._size) // 2)
+        y = max(0, (scaled.height() - self._size) // 2)
+        square = scaled.copy(x, y, self._size, self._size)
+
+        rounded = QPixmap(self._size, self._size)
+        rounded.fill(Qt.GlobalColor.transparent)
+        painter = QPainter(rounded)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        path = QPainterPath()
+        path.addEllipse(0, 0, self._size, self._size)
+        painter.setClipPath(path)
+        painter.drawPixmap(0, 0, square)
+        painter.end()
+
+        self.setText("")
+        self.setStyleSheet("background-color: transparent;")
+        self.setPixmap(rounded)
+
+
 class VideoCard(QFrame):
-    """피드 그리드용 2D 플랫 비디오 카드 (Android YouTubeGridCard 대응)."""
+    """유튜브 앱 스타일 2D 플랫 비디오 카드 (Android YouTubeGridCard 동일)."""
 
     clicked = Signal(object)
 
@@ -191,27 +235,55 @@ class VideoCard(QFrame):
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(8, 8, 8, 10)
-        layout.setSpacing(6)
+        layout.setSpacing(7)
 
         self.thumb = ThumbnailBox(thumb_w, thumb_h, video.duration_text, self)
         layout.addWidget(self.thumb)
+
+        # 하단: 원형 채널 아바타 + 제목 + 빨간 YouTube 심볼/채널명 + 조회수/날짜
+        bottom_row = QHBoxLayout()
+        bottom_row.setContentsMargins(0, 0, 0, 0)
+        bottom_row.setSpacing(8)
+
+        self.avatar = ChannelAvatar(video.channel_avatar_url, size=28, parent=self)
+        bottom_row.addWidget(self.avatar, 0, Qt.AlignmentFlag.AlignTop)
+
+        text_col = QVBoxLayout()
+        text_col.setContentsMargins(0, 0, 0, 0)
+        text_col.setSpacing(3)
 
         self.title_label = QLabel(video.title)
         self.title_label.setProperty("role", "cardTitle")
         self.title_label.setWordWrap(True)
         self.title_label.setMaximumHeight(42)
         self.title_label.setAlignment(Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignLeft)
-        layout.addWidget(self.title_label)
+        text_col.addWidget(self.title_label)
+
+        ch_row = QHBoxLayout()
+        ch_row.setContentsMargins(0, 0, 0, 0)
+        ch_row.setSpacing(5)
+
+        yt_badge = QLabel("▶")
+        yt_badge.setFixedSize(15, 11)
+        yt_badge.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        yt_badge.setStyleSheet(
+            "background-color: #FF0000; color: #FFFFFF; border-radius: 3px; font-size: 7px; font-weight: 700;"
+        )
+        ch_row.addWidget(yt_badge)
 
         self.channel_label = QLabel(video.channel_name)
         self.channel_label.setProperty("role", "secondary")
-        layout.addWidget(self.channel_label)
+        ch_row.addWidget(self.channel_label, 1)
+        text_col.addLayout(ch_row)
 
-        meta_parts = [p for p in (video.view_count_text, video.published_time_text) if p]
-        meta_text = " · ".join(meta_parts) if meta_parts else "YouTube"
+        meta_parts = [p for p in (video.view_count_text, video.published_time_text, video.upload_date_text) if p]
+        meta_text = " · ".join(dict.fromkeys(meta_parts)) if meta_parts else "YouTube"
         self.meta_label = QLabel(meta_text)
         self.meta_label.setProperty("role", "muted")
-        layout.addWidget(self.meta_label)
+        text_col.addWidget(self.meta_label)
+
+        bottom_row.addLayout(text_col, 1)
+        layout.addLayout(bottom_row)
 
         ThumbnailLoader.instance().load(video.thumbnail_url, self.thumb.set_thumbnail)
 
