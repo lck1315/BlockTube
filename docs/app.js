@@ -103,6 +103,7 @@
     suggestTimer: null,
     activeSettingsTab: "playback",
     autoTunnelEndpoint: "",
+    isDualSync: false,
   };
 
   state.activeTopic = state.settings.defaultTopic || "TRENDING";
@@ -366,6 +367,7 @@
       const videoUrl = d.videoPath ? `${base}${d.videoPath}` : (d.videoUrl || null);
       const audioUrl = d.audioPath ? `${base}${d.audioPath}` : (d.audioUrl || null);
       return {
+        isMuxed: !!d.isMuxed,
         muxedUrl: videoUrl,
         hlsUrl: d.hlsUrl || null,
         audioUrl,
@@ -850,6 +852,7 @@
     el.ytIframe.src = "about:blank";
     el.ytIframe.classList.add("hidden");
     el.playerLoading.classList.add("hidden");
+    state.isDualSync = false;
 
     if (state.audioOnly && detail?.audioUrl) {
       el.nativeVideo.pause();
@@ -857,18 +860,40 @@
       el.audioOnlyStage.classList.remove("hidden");
       el.audioAlbumArt.src = video.videoId ? ytThumbUrl(video.videoId) : video.thumbnailUrl;
       el.nativeAudio.src = detail.audioUrl;
+      el.nativeAudio.muted = false;
       el.nativeAudio.playbackRate = state.playbackRate;
       el.nativeAudio.loop = state.repeatOne;
       el.nativeAudio.play().catch(() => {});
       return true;
     }
 
-    const mediaUrl = detail?.muxedUrl || detail?.hlsUrl;
-    if (mediaUrl) {
+    const videoUrl = detail?.muxedUrl || detail?.hlsUrl;
+    if (videoUrl && !detail?.isMuxed && detail?.audioUrl) {
+      // 안드로이드/맥과 동일한 듀얼(비디오 + 오디오) 무광고 스트리밍!
+      state.isDualSync = true;
+      el.audioOnlyStage.classList.add("hidden");
+      el.nativeVideo.classList.remove("hidden");
+      el.nativeVideo.muted = true;
+      el.nativeVideo.src = videoUrl;
+      el.nativeVideo.playbackRate = state.playbackRate;
+      el.nativeVideo.loop = state.repeatOne;
+
+      el.nativeAudio.src = detail.audioUrl;
+      el.nativeAudio.muted = false;
+      el.nativeAudio.playbackRate = state.playbackRate;
+      el.nativeAudio.loop = state.repeatOne;
+
+      el.nativeVideo.play().catch(() => {});
+      el.nativeAudio.play().catch(() => {});
+      return true;
+    }
+
+    if (videoUrl) {
       el.nativeAudio.pause();
       el.audioOnlyStage.classList.add("hidden");
       el.nativeVideo.classList.remove("hidden");
-      el.nativeVideo.src = mediaUrl;
+      el.nativeVideo.muted = false;
+      el.nativeVideo.src = videoUrl;
       el.nativeVideo.playbackRate = state.playbackRate;
       el.nativeVideo.loop = state.repeatOne;
       el.nativeVideo.play().catch(() => {});
@@ -1338,10 +1363,43 @@
       el.miniProgressFill.style.width = `${Math.min(100, (media.currentTime / media.duration) * 100)}%`;
     }
   }
-  el.nativeVideo.addEventListener("timeupdate", () => syncMiniProgress(el.nativeVideo));
-  el.nativeAudio.addEventListener("timeupdate", () => syncMiniProgress(el.nativeAudio));
+  el.nativeVideo.addEventListener("timeupdate", () => {
+    syncMiniProgress(el.nativeVideo);
+    if (state.isDualSync && !el.nativeVideo.paused && el.nativeAudio.readyState >= 2) {
+      const diff = Math.abs(el.nativeVideo.currentTime - el.nativeAudio.currentTime);
+      if (diff > 0.35) el.nativeAudio.currentTime = el.nativeVideo.currentTime;
+    }
+  });
+  el.nativeVideo.addEventListener("play", () => {
+    if (state.isDualSync) {
+      if (Math.abs(el.nativeVideo.currentTime - el.nativeAudio.currentTime) > 0.3) {
+        el.nativeAudio.currentTime = el.nativeVideo.currentTime;
+      }
+      el.nativeAudio.play().catch(() => {});
+    }
+  });
+  el.nativeVideo.addEventListener("pause", () => {
+    if (state.isDualSync) el.nativeAudio.pause();
+  });
+  el.nativeVideo.addEventListener("seeking", () => {
+    if (state.isDualSync) el.nativeAudio.currentTime = el.nativeVideo.currentTime;
+  });
+  el.nativeVideo.addEventListener("waiting", () => {
+    if (state.isDualSync) el.nativeAudio.pause();
+  });
+  el.nativeVideo.addEventListener("playing", () => {
+    if (state.isDualSync) el.nativeAudio.play().catch(() => {});
+  });
+  el.nativeVideo.addEventListener("ratechange", () => {
+    if (state.isDualSync) el.nativeAudio.playbackRate = el.nativeVideo.playbackRate;
+  });
+  el.nativeAudio.addEventListener("timeupdate", () => {
+    if (state.audioOnly) syncMiniProgress(el.nativeAudio);
+  });
   el.nativeVideo.addEventListener("ended", playNextAuto);
-  el.nativeAudio.addEventListener("ended", playNextAuto);
+  el.nativeAudio.addEventListener("ended", () => {
+    if (state.audioOnly) playNextAuto();
+  });
 
   // 무한 스크롤 자동 업데이트 (피드 + 관련 동영상)
   if ("IntersectionObserver" in window) {
