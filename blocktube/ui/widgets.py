@@ -279,7 +279,7 @@ class VideoCard(QFrame):
         meta_parts = [p for p in (video.view_count_text, video.published_time_text, video.upload_date_text) if p]
         meta_text = " · ".join(dict.fromkeys(meta_parts)) if meta_parts else "YouTube"
         self.meta_label = QLabel(meta_text)
-        self.meta_label.setProperty("role", "muted")
+        self.meta_label.setProperty("role", "secondary")
         text_col.addWidget(self.meta_label)
 
         bottom_row.addLayout(text_col, 1)

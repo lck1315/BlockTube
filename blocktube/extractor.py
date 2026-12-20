@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import json
 import re
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional, Set
 from urllib.parse import quote_plus
 
@@ -146,6 +146,48 @@ def _format_elapsed_from_iso(raw_date: str) -> str:
         return ""
 
 
+def _normalize_view_text(raw: str) -> str:
+    s = (raw or "").strip()
+    if not s:
+        return ""
+    if s.startswith("조회수"):
+        return s
+    if any(ch.isdigit() for ch in s):
+        return f"조회수 {s}" if s.endswith("회") else f"조회수 {s}회"
+    return s
+
+
+def _estimate_upload_date(published_text: str) -> str:
+    s = (published_text or "").strip()
+    if not s:
+        return ""
+    # 이미 YYYY-MM-DD 또는 YYYY.MM.DD 형식이면 정규화
+    iso_m = re.search(r"(\d{4})[.-](\d{1,2})[.-](\d{1,2})", s)
+    if iso_m:
+        return f"{iso_m.group(1)}.{int(iso_m.group(2)):02d}.{int(iso_m.group(3)):02d}"
+
+    num_m = re.search(r"(\d+)", s)
+    if not num_m:
+        return ""
+    n = int(num_m.group(1))
+    now = datetime.now()
+    if "방금" in s or "초 전" in s or "분 전" in s:
+        dt = now
+    elif "시간 전" in s:
+        dt = now - timedelta(hours=n)
+    elif "일 전" in s:
+        dt = now - timedelta(days=n)
+    elif "주 전" in s:
+        dt = now - timedelta(weeks=n)
+    elif "개월 전" in s:
+        dt = now - timedelta(days=30 * n)
+    elif "년 전" in s:
+        dt = now - timedelta(days=365 * n)
+    else:
+        return ""
+    return dt.strftime("%Y.%m.%d")
+
+
 def _parse_video_renderer(obj: Dict[str, Any]) -> Optional[YouTubeVideoItem]:
     video_id = str(obj.get("videoId", "")).strip()
     if len(video_id) != 11:
@@ -161,11 +203,13 @@ def _parse_video_renderer(obj: Dict[str, Any]) -> Optional[YouTubeVideoItem]:
         or _read_text(obj.get("shortBylineText"))
         or "YouTube"
     )
-    views = (
+    raw_views = (
         _read_text(obj.get("shortViewCountText"))
         or _read_text(obj.get("viewCountText"))
     )
+    views = _normalize_view_text(raw_views)
     published = _read_text(obj.get("publishedTimeText"))
+    upload_date = _estimate_upload_date(published)
     duration = _read_text(obj.get("lengthText"))
 
     avatar_url = ""
@@ -189,6 +233,7 @@ def _parse_video_renderer(obj: Dict[str, Any]) -> Optional[YouTubeVideoItem]:
         published_time_text=published,
         duration_text=duration,
         channel_avatar_url=avatar_url,
+        upload_date_text=upload_date,
     )
 
 
