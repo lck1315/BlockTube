@@ -87,6 +87,7 @@ class NativeVideoPlayer(QWidget):
         self._duration_ms: int = 0
         self._is_fullscreen: bool = False
         self._auto_recovered_once: bool = False
+        self._is_muted: bool = False
 
         # 메인 플레이어 (비디오 또는 통합 스트림)
         self.video_player = QMediaPlayer(self)
@@ -343,11 +344,13 @@ class NativeVideoPlayer(QWidget):
         self._update_chip_style(self.audio_only_btn, audio_only)
 
         vol = self.volume_slider.value() / 100.0
-        muted = self.video_audio_output.isMuted()
+        muted = self._is_muted or (vol <= 0.0)
+        self.mute_btn.setText("🔇" if muted else "🔊")
 
         if audio_only and (stream.audio_url or stream.video_url):
             self._dual_mode = False
             self.stage_stack.setCurrentWidget(self.audio_only_view)
+            self.video_audio_output.setMuted(True)
             self.sep_audio_output.setVolume(vol)
             self.sep_audio_output.setMuted(muted)
             src = stream.audio_url or stream.video_url
@@ -379,6 +382,7 @@ class NativeVideoPlayer(QWidget):
             # 통합 MP4 / HLS 단일 스트림
             self._dual_mode = False
             self.stage_stack.setCurrentWidget(self.video_widget)
+            self.sep_audio_output.setMuted(True)
             self.video_audio_output.setVolume(vol)
             self.video_audio_output.setMuted(muted)
             self.video_player.setSource(QUrl(stream.video_url))
@@ -474,27 +478,30 @@ class NativeVideoPlayer(QWidget):
         return new_val
 
     def toggle_mute(self) -> bool:
-        target = not self.sep_audio_output.isMuted() if (self._dual_mode or self._audio_only) else not self.video_audio_output.isMuted()
+        self._is_muted = not self._is_muted
         if self._dual_mode or self._audio_only:
-            self.sep_audio_output.setMuted(target)
+            self.sep_audio_output.setMuted(self._is_muted)
         else:
-            self.video_audio_output.setMuted(target)
-        self.mute_btn.setText("🔇" if target else "🔊")
-        return target
+            self.video_audio_output.setMuted(self._is_muted)
+        self.mute_btn.setText("🔇" if self._is_muted else "🔊")
+        return self._is_muted
 
     def _on_volume_slider(self, value: int) -> None:
+        if value > 0 and self._is_muted:
+            self._is_muted = False
         self._apply_volume(value)
         self.volume_changed.emit(value)
 
     def _apply_volume(self, value: int) -> None:
         vol = value / 100.0
+        muted = self._is_muted or (value == 0)
         if self._dual_mode or self._audio_only:
             self.sep_audio_output.setVolume(vol)
-            self.sep_audio_output.setMuted(value == 0)
+            self.sep_audio_output.setMuted(muted)
         else:
             self.video_audio_output.setVolume(vol)
-            self.video_audio_output.setMuted(value == 0)
-        self.mute_btn.setText("🔇" if value == 0 else "🔊")
+            self.video_audio_output.setMuted(muted)
+        self.mute_btn.setText("🔇" if muted else "🔊")
 
     def _sync_dual_audio(self) -> None:
         if not self._dual_mode or self._audio_only:
