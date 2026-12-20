@@ -704,7 +704,17 @@
           ? parseInt(String(chosenMuxed.resolution || "0").replace(/\D/g, ""), 10) || 0
           : 0;
         const fallbackMuxedUrl = chosenMuxed ? toProxiedStreamUrl(chosenMuxed.url, base) : null;
+
+        // 공개 프록시 대역폭(~1.2Mbps)에서 1초 멈춤/버퍼링 없이 즉시 재생되도록 스마트 초기 화질 선택
+        const lenSec = Number(d.lengthSeconds) || 0;
+        const isMobileViewport = typeof window !== "undefined" && window.innerWidth <= 820;
+        let targetStartH = maxH;
+        if (lenSec >= 1500) targetStartH = Math.min(maxH, 360);
+        else if (isMobileViewport) targetStartH = Math.min(maxH, 480);
+
         const preferredDash =
+          videoTracks.find((v) => v.height <= targetStartH && (!v.bitrate || v.bitrate <= 1450000)) ||
+          videoTracks.find((v) => v.height <= targetStartH) ||
           videoTracks.find((v) => v.height <= maxH) ||
           videoTracks[videoTracks.length - 1] ||
           null;
@@ -1488,6 +1498,7 @@
     clearPlaybackWatchdog();
     const resumeAt = Number.isFinite(mediaEl?.currentTime) ? mediaEl.currentTime : 0;
 
+    // 1순위: 아직 시도하지 않은 통합 MP4 무광고 스트림이 있으면 전환
     if (!usedFallbackMuxed && detail?.fallbackMuxedUrl && detail.fallbackMuxedUrl !== detail.muxedUrl && !state.audioOnly) {
       const recoveredDetail = {
         ...detail,
@@ -1496,14 +1507,35 @@
         audioUrl: null,
       };
       state.selectedVideo._detail = recoveredDetail;
-      showOsd("🔄 안정화 스트림으로 자동 전환 중...");
+      updatePlayerControlsUI();
+      showOsd("🛡 무광고 안정화 스트림으로 자동 전환");
       activateNativePlayer(recoveredDetail, video, true, resumeAt);
       return;
     }
 
-    if (video?.videoId) {
-      showOsd("🎬 일반 플레이어로 자동 전환합니다");
-      activateEmbedPlayer(video.videoId);
+    // 2순위: 유튜브 공식 임베드(광고 발생!)로 절대 넘어가지 않고, 한 단계 낮은 무광고 화질로 자동 다운그레이드!
+    if (!state.audioOnly && Array.isArray(detail?.videoTracks) && detail.videoTracks.length > 1) {
+      const curTrack = detail.videoTracks.find((t) => t.url === detail.muxedUrl);
+      const curHeight = curTrack ? curTrack.height : (parseInt(String(detail.qualityLabel || "720"), 10) || 720);
+      const lowerTrack = detail.videoTracks.find((t) => t.height < curHeight && t.url);
+      if (lowerTrack) {
+        const downgradedDetail = {
+          ...detail,
+          isMuxed: Boolean(lowerTrack.isMuxed),
+          muxedUrl: lowerTrack.url,
+          qualityLabel: lowerTrack.label,
+        };
+        state.selectedVideo._detail = downgradedDetail;
+        updatePlayerControlsUI();
+        showOsd(`🛡 끊김 방지 · 무광고 ${lowerTrack.label}로 자동 전환`);
+        activateNativePlayer(downgradedDetail, video, usedFallbackMuxed, resumeAt);
+        return;
+      }
+    }
+
+    // 최저 화질에서도 일시 정체된 경우 임베드(광고)로 바꾸지 않고 현재 무광고 스트림 재생 재시도
+    if (mediaEl && mediaEl.paused) {
+      mediaEl.play().catch(() => {});
     }
   }
 
@@ -1511,6 +1543,7 @@
     clearPlaybackWatchdog();
     let lastTime = Number.isFinite(mediaEl.currentTime) ? mediaEl.currentTime : 0;
     let stalledTicks = 0;
+    let hasProgressed = false;
 
     const onError = () => {
       if (token !== state.videoToken) return;
@@ -1528,15 +1561,17 @@
       if (cur > lastTime + 0.05) {
         lastTime = cur;
         stalledTicks = 0;
+        hasProgressed = true;
         return;
       }
-      // 재생 중이거나(또는 버퍼링/네트워크 정체로 1초 부근에서 멈춘 상태)
-      if (!mediaEl.paused || mediaEl.readyState < 3) {
-        stalledTicks += 1;
-      } else {
+      // 사용자가 직접 일시정지한 상태(충분한 버퍼가 있는데 paused)는 정체로 보지 않음
+      if (mediaEl.paused && mediaEl.readyState >= 3) {
         stalledTicks = 0;
+        return;
       }
-      if (stalledTicks >= 4) {
+      stalledTicks += 1;
+      const threshold = hasProgressed ? 6 : 10;
+      if (stalledTicks >= threshold) {
         recoverStalledPlayback(detail, video, token, mediaEl, usedFallbackMuxed);
       }
     }, 1000);
@@ -1578,10 +1613,25 @@
       el.nativeVideo.playbackRate = state.playbackRate;
       el.nativeVideo.loop = state.repeatOne;
 
-      el.nativeAudio.src = detail.audioUrl;
+      const sameAudioSrc = el.nativeAudio.src === detail.audioUrl && resumeAt > 0.5;
+      if (!sameAudioSrc) {
+        el.nativeAudio.src = detail.audioUrl;
+      }
       el.nativeAudio.muted = false;
       el.nativeAudio.playbackRate = state.playbackRate;
       el.nativeAudio.loop = state.repeatOne;
+
+      if (resumeAt > 0.5) {
+        el.nativeVideo.addEventListener(
+          "loadedmetadata",
+          () => {
+            if (token !== state.videoToken) return;
+            el.nativeVideo.currentTime = resumeAt;
+            if (el.nativeAudio.readyState >= 1) el.nativeAudio.currentTime = resumeAt;
+          },
+          { once: true }
+        );
+      }
 
       // 비디오는 무음이라 브라우저 정책과 무관하게 즉시 자동재생, 오디오는 준비 즉시 동기 재생
       startMediaAutoPlay(el.nativeVideo, token);
@@ -1593,7 +1643,7 @@
         "canplay",
         () => {
           if (token !== state.videoToken || !state.isDualSync) return;
-          if (Math.abs(el.nativeVideo.currentTime - el.nativeAudio.currentTime) > 0.3) {
+          if (Math.abs(el.nativeVideo.currentTime - el.nativeAudio.currentTime) > 0.45) {
             el.nativeAudio.currentTime = el.nativeVideo.currentTime;
           }
           if (!el.nativeVideo.paused && el.nativeAudio.paused) {
@@ -1645,6 +1695,7 @@
     }
 
     state.selectedVideo = video;
+    state.useNativeStream = true;
     state.isMinimized = false;
     state.relatedVideos = [];
     state.relatedMoreStep = 0;
@@ -1698,9 +1749,17 @@
       return;
     }
 
-    // 1) 무광고 스트림 단독 실행 (500 에러 나는 Piped /streams 중복 호출 제거!)
-    const backendStream = await apiFetchAdFreeBackendStream(video.videoId, state.audioOnly);
+    // 1) 무광고 스트림 단독 실행 (일시 지연 시 1회 자동 재시도로 임베드 광고 폴백 방지)
+    let backendStream = await apiFetchAdFreeBackendStream(video.videoId, state.audioOnly);
     if (token !== state.videoToken) return;
+    if (!backendStream || (!backendStream.muxedUrl && !backendStream.audioUrl)) {
+      state.streamCache.delete(video.videoId);
+      el.playerLoading.textContent = "🛡 무광고 스트림 재연결 중...";
+      await new Promise((r) => setTimeout(r, 900));
+      if (token !== state.videoToken) return;
+      backendStream = await apiFetchAdFreeBackendStream(video.videoId, state.audioOnly);
+      if (token !== state.videoToken) return;
+    }
 
     if (backendStream && (backendStream.muxedUrl || backendStream.audioUrl)) {
       state.selectedVideo._detail = { ...(state.selectedVideo._detail || {}), ...backendStream };
@@ -1742,9 +1801,9 @@
 
     el.playerLoading.innerHTML = `
       <div style="text-align:center; padding:12px;">
-        <div style="margin-bottom:8px;">공개 무광고 스트림 서버 응답 지연</div>
-        <button id="btn-retry-adfree" class="flat-accent-btn" style="margin-right:6px;">↻ 다시 시도</button>
-        <button id="btn-fallback-embed" class="flat-chip-btn">일반 플레이어로 열기</button>
+        <div style="margin-bottom:8px;">🛡 무광고 스트림 서버 응답 지연</div>
+        <button id="btn-retry-adfree" class="flat-accent-btn" style="margin-right:6px;">↻ 무광고로 다시 연결</button>
+        <button id="btn-fallback-embed" class="flat-chip-btn">YouTube 임베드 (광고 포함 가능)</button>
       </div>
     `;
     el.playerLoading.classList.remove("hidden");
@@ -2260,11 +2319,25 @@
       el.miniProgressFill.style.width = `${Math.min(100, (media.currentTime / media.duration) * 100)}%`;
     }
   }
+  let lastDualSyncAt = 0;
   el.nativeVideo.addEventListener("timeupdate", () => {
     syncMiniProgress(el.nativeVideo);
-    if (state.isDualSync && !el.nativeVideo.paused && !el.nativeAudio.seeking && el.nativeAudio.readyState >= 2) {
+    if (
+      state.isDualSync &&
+      !el.nativeVideo.paused &&
+      el.nativeVideo.readyState >= 3 &&
+      !el.nativeAudio.seeking &&
+      el.nativeAudio.readyState >= 2
+    ) {
+      if (el.nativeAudio.paused && !el.nativeAudio.muted) {
+        el.nativeAudio.play().catch(() => {});
+      }
+      const now = Date.now();
       const diff = Math.abs(el.nativeVideo.currentTime - el.nativeAudio.currentTime);
-      if (diff > 0.45) el.nativeAudio.currentTime = el.nativeVideo.currentTime;
+      if (diff > 0.65 && now - lastDualSyncAt > 2500) {
+        lastDualSyncAt = now;
+        el.nativeAudio.currentTime = el.nativeVideo.currentTime;
+      }
     }
   });
   el.nativeVideo.addEventListener("play", () => {
