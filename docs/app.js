@@ -361,9 +361,14 @@
     const rawUrl = item.url || "";
     const videoId = extractVideoId(rawUrl.startsWith("http") ? rawUrl : `https://youtube.com${rawUrl}`);
     if (!videoId) return null;
+    const durSec = Number(item.duration);
+    const isLive = !Number.isFinite(durSec) || durSec <= 0;
     const uploadedMs = Number(item.uploaded) > 0 ? Number(item.uploaded) : 0;
-    const publishedTimeText = item.uploadedDate || formatElapsedFromEpoch(uploadedMs);
-    const uploadDateText = estimateUploadDate(publishedTimeText, uploadedMs);
+    const publishedTimeText =
+      (uploadedMs > 0 ? formatElapsedFromEpoch(uploadedMs) : "") ||
+      item.uploadedDate ||
+      (isLive ? "실시간" : "");
+    const uploadDateText = estimateUploadDate(item.uploadedDate || publishedTimeText, uploadedMs);
     return {
       videoId,
       title: item.title || "제목 없음",
@@ -372,15 +377,26 @@
       viewCountText: item.views >= 0 ? formatKoreanViews(item.views) : "",
       publishedTimeText,
       uploadDateText,
-      durationText: formatDuration(item.duration),
+      durationText: isLive ? "LIVE" : formatDuration(durSec),
+      isLive,
       thumbnailUrl: ytThumbUrl(videoId),
     };
   }
 
   async function apiFetchTrending() {
     const data = await fetchPipedJson("/trending?region=KR");
-    if (Array.isArray(data)) return data.map(normalizePipedItem).filter(Boolean);
-    return apiFetchSearch("한국 인기 급상승 동영상");
+    if (Array.isArray(data)) {
+      const normal = data
+        .map(normalizePipedItem)
+        .filter((v) => v && !v.isLive && (v.uploadDateText || v.publishedTimeText));
+      if (normal.length >= 6) return normal;
+    }
+    // Piped /trending?region=KR이 실시간(LIVE)만 반환할 경우 일반 인기 영상 검색으로 자동 보완
+    const primary = await apiFetchSearch("오늘 최신 인기 영상");
+    const filtered = primary.filter((v) => !v.isLive);
+    if (filtered.length >= 6) return filtered;
+    const backup = await apiFetchSearch("한국 인기 급상승 동영상");
+    return backup.filter((v) => !v.isLive);
   }
 
   async function apiFetchSearch(query) {
