@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import socket
+import subprocess
 import sys
 import threading
 import time
@@ -75,7 +76,24 @@ def extract_web_playable_stream(video_id: str, max_height: int = 720) -> Optiona
         else (max(muxed_mp4, key=lambda f: int(f.get("height") or 0)) if muxed_mp4 else None)
     )
 
-    # 2) 오디오 전용 스트림 (m4a / mp4 AAC 우선 — iOS Safari & Chrome 100% 호환)
+    # 2) 분리 DASH H.264 MP4 비디오 전용 스트림 (720p/1080p — ffmpeg -c copy로 실시간 무손실 합치기!)
+    avc_video_only = [
+        f
+        for f in formats
+        if f.get("url")
+        and f.get("protocol") in ("https", "http")
+        and f.get("ext") == "mp4"
+        and str(f.get("vcodec", "")).startswith("avc1")
+        and f.get("acodec") in (None, "none")
+    ]
+    avc_within = [f for f in avc_video_only if 0 < int(f.get("height") or 0) <= max_height]
+    best_dash_video = (
+        max(avc_within, key=lambda f: (int(f.get("height") or 0), float(f.get("tbr") or 0)))
+        if avc_within
+        else (min(avc_video_only, key=lambda f: abs(int(f.get("height") or 0) - max_height)) if avc_video_only else None)
+    )
+
+    # 3) 오디오 전용 스트림 (m4a / mp4 AAC 우선 — iOS Safari & Chrome 100% 호환)
     audio_only = [
         f
         for f in formats
@@ -90,17 +108,19 @@ def extract_web_playable_stream(video_id: str, max_height: int = 720) -> Optiona
     audio_pool = aac_audio or audio_only
     best_audio = max(audio_pool, key=lambda f: float(f.get("abr") or f.get("tbr") or 0)) if audio_pool else None
 
-    if not best_muxed and not best_audio:
+    if not best_muxed and not best_dash_video and not best_audio:
         return None
 
-    h = int(best_muxed.get("height") or 0) if best_muxed else 0
+    chosen_v = best_muxed or best_dash_video
+    h = int(chosen_v.get("height") or 0) if chosen_v else 0
     result = {
         "videoId": video_id,
         "video_url": best_muxed["url"] if best_muxed else None,
+        "dash_video_url": best_dash_video["url"] if best_dash_video else None,
         "video_mime": "video/mp4",
         "audio_url": best_audio["url"] if best_audio else None,
         "audio_mime": "audio/mp4" if (best_audio and best_audio.get("ext") in ("m4a", "mp4")) else "audio/webm",
-        "quality": f"{h}p · MP4" if h else "MP4",
+        "quality": f"{h}p · H.264" if h else "MP4",
         "duration": int(info.get("duration") or 0),
     }
 
@@ -153,13 +173,20 @@ class BlockTubeWebHandler(SimpleHTTPRequestHandler):
                 self._send_json({"error": "stream unavailable"}, HTTPStatus.BAD_GATEWAY)
                 return
 
+            has_direct_video = bool(info.get("video_url"))
+            has_remux_video = bool(info.get("dash_video_url") and info.get("audio_url"))
+            video_path = (
+                f"/api/media?v={video_id}&kind=video"
+                if has_direct_video
+                else (f"/api/media?v={video_id}&kind=muxed" if has_remux_video else None)
+            )
             self._send_json({
                 "videoId": video_id,
-                "hasVideo": bool(info.get("video_url")),
+                "hasVideo": bool(video_path),
                 "hasAudio": bool(info.get("audio_url")),
-                "qualityLabel": info.get("quality", "MP4"),
+                "qualityLabel": info.get("quality", "H.264"),
                 "durationSec": info.get("duration", 0),
-                "videoPath": f"/api/media?v={video_id}&kind=video" if info.get("video_url") else None,
+                "videoPath": video_path,
                 "audioPath": f"/api/media?v={video_id}&kind=audio" if info.get("audio_url") else None,
             })
             return
@@ -177,6 +204,10 @@ class BlockTubeWebHandler(SimpleHTTPRequestHandler):
                 self.send_error(HTTPStatus.BAD_GATEWAY, "Stream unavailable")
                 return
 
+            if kind == "muxed" and info.get("dash_video_url") and info.get("audio_url"):
+                self._proxy_remuxed_mp4(info["dash_video_url"], info["audio_url"])
+                return
+
             target_url = info.get("audio_url") if kind == "audio" else info.get("video_url")
             default_mime = info.get("audio_mime", "audio/mp4") if kind == "audio" else info.get("video_mime", "video/mp4")
             if not target_url:
@@ -187,6 +218,49 @@ class BlockTubeWebHandler(SimpleHTTPRequestHandler):
             return
 
         super().do_GET()
+
+    def _proxy_remuxed_mp4(self, video_url: str, audio_url: str) -> None:
+        """분리된 H.264 비디오 + AAC 오디오를 ffmpeg -c copy로 무손실 실시간 합쳐서 MP4 스트리밍."""
+        cmd = [
+            "/opt/homebrew/bin/ffmpeg",
+            "-loglevel", "error",
+            "-i", video_url,
+            "-i", audio_url,
+            "-c", "copy",
+            "-movflags", "frag_keyframe+empty_moov+default_base_moof",
+            "-f", "mp4",
+            "pipe:1",
+        ]
+        proc = None
+        try:
+            proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+            self.send_response(HTTPStatus.OK)
+            self._add_cors()
+            self.send_header("Content-Type", "video/mp4")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Connection", "close")
+            self.end_headers()
+            assert proc.stdout is not None
+            while True:
+                chunk = proc.stdout.read(64 * 1024)
+                if not chunk:
+                    break
+                try:
+                    self.wfile.write(chunk)
+                except (BrokenPipeError, ConnectionResetError):
+                    break
+        except Exception:
+            pass
+        finally:
+            if proc is not None:
+                try:
+                    proc.terminate()
+                    proc.wait(timeout=2)
+                except Exception:
+                    try:
+                        proc.kill()
+                    except Exception:
+                        pass
 
     def _proxy_media_stream(self, upstream_url: str, default_mime: str) -> None:
         req_headers = {}
