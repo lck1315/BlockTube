@@ -568,26 +568,44 @@
     el.btnLoadMore.disabled = true;
 
     const token = state.feedToken;
-    state.feedMoreStep += 1;
+    const existing = new Set(state.feedVideos.map((v) => v.videoId));
+    let added = [];
 
-    let query = "";
-    if (state.activeTopic === "TRENDING" && !state.searchQuery) {
-      query = TRENDING_DIVERSE_QUERIES[(state.feedMoreStep - 1) % TRENDING_DIVERSE_QUERIES.length];
-    } else {
-      const topic = TOPICS.find((t) => t.id === state.activeTopic) || TOPICS[0];
-      const base = state.searchQuery || topic.query;
-      const suffix = FEED_SUFFIXES[(state.feedMoreStep - 1) % FEED_SUFFIXES.length];
-      query = `${base} ${suffix}`;
+    // 새 영상이 최소 1개 이상 확보될 때까지 최대 3회 자동 폴백 재시도
+    for (let attempt = 0; attempt < 3; attempt++) {
+      state.feedMoreStep += 1;
+      let query = "";
+      if (state.activeTopic === "TRENDING" && !state.searchQuery) {
+        query = TRENDING_DIVERSE_QUERIES[(state.feedMoreStep - 1) % TRENDING_DIVERSE_QUERIES.length];
+      } else {
+        const topic = TOPICS.find((t) => t.id === state.activeTopic) || TOPICS[0];
+        const base =
+          state.searchQuery ||
+          (state.activeTopic === "MUSIC"
+            ? (MUSIC_GENRES.find((g) => g.id === state.activeMusicGenre) || MUSIC_GENRES[0]).query
+            : topic.query);
+        const suffix = FEED_SUFFIXES[(state.feedMoreStep - 1) % FEED_SUFFIXES.length];
+        query = `${base} ${suffix}`;
+      }
+
+      const items = await apiFetchSearch(query);
+      if (token !== state.feedToken) {
+        state.isLoadingMore = false;
+        el.btnLoadMore.textContent = "영상 더 불러오기";
+        el.btnLoadMore.disabled = false;
+        return;
+      }
+      const unique = items.filter((v) => !existing.has(v.videoId));
+      if (unique.length) {
+        added = unique;
+        break;
+      }
     }
 
-    const items = await apiFetchSearch(query);
     state.isLoadingMore = false;
     el.btnLoadMore.textContent = "영상 더 불러오기";
     el.btnLoadMore.disabled = false;
 
-    if (token !== state.feedToken) return;
-    const existing = new Set(state.feedVideos.map((v) => v.videoId));
-    const added = items.filter((v) => !existing.has(v.videoId));
     if (added.length) {
       state.feedVideos.push(...added);
       renderFeedGrid(added, true);
@@ -1265,7 +1283,33 @@
   el.nativeVideo.addEventListener("ended", playNextAuto);
   el.nativeAudio.addEventListener("ended", playNextAuto);
 
-  // 유튜브 앱처럼 스크롤이 하단에 가까워지면 자동으로 다음 추천 영상 업데이트
+  // IntersectionObserver + scroll 이벤트 이중 감지로 PC/모바일 어디서든 끊김 없는 무한 스크롤
+  if ("IntersectionObserver" in window) {
+    const feedObserver = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((e) => e.isIntersecting)) {
+          if (!el.feedView.classList.contains("hidden") && state.libraryMode === "NONE" && state.feedVideos.length) {
+            loadMoreFeed();
+          }
+        }
+      },
+      { rootMargin: "600px 0px" }
+    );
+    feedObserver.observe(el.btnLoadMore);
+
+    const relObserver = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((e) => e.isIntersecting)) {
+          if (!el.watchView.classList.contains("hidden") && state.selectedVideo && !el.btnMoreRelated.disabled) {
+            el.btnMoreRelated.click();
+          }
+        }
+      },
+      { rootMargin: "400px 0px" }
+    );
+    relObserver.observe(el.btnMoreRelated);
+  }
+
   window.addEventListener(
     "scroll",
     () => {
@@ -1273,7 +1317,7 @@
       if (state.libraryMode !== "NONE" || state.isLoadingMore || !state.feedVideos.length) return;
       const scrollBottom = window.innerHeight + window.scrollY;
       const docHeight = document.documentElement.scrollHeight;
-      if (docHeight - scrollBottom < 320) {
+      if (docHeight - scrollBottom < 600) {
         loadMoreFeed();
       }
     },

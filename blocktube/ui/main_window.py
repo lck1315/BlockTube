@@ -114,6 +114,7 @@ class BlockTubeMainWindow(QMainWindow):
         self._trending_refresh_idx: int = 0
         self._related_more_step: int = 0
         self._is_loading_more_feed: bool = False
+        self._is_loading_more_related: bool = False
         self._sleep_remaining_sec: Optional[int] = None
         self._desc_expanded: bool = False
         self._rendered_cards: List[VideoCard] = []
@@ -476,6 +477,7 @@ class BlockTubeMainWindow(QMainWindow):
 
         self.related_scroll = QScrollArea()
         self.related_scroll.setWidgetResizable(True)
+        self.related_scroll.verticalScrollBar().valueChanged.connect(self._on_related_scrolled)
         self.related_container = QWidget()
         self.related_vbox = QVBoxLayout(self.related_container)
         self.related_vbox.setContentsMargins(0, 0, 4, 0)
@@ -750,8 +752,6 @@ class BlockTubeMainWindow(QMainWindow):
         self.load_more_btn.setText("추천 영상 더 불러오는 중...")
         self.load_more_btn.setEnabled(False)
 
-        self._feed_more_step += 1
-        step = self._feed_more_step
         token = self._feed_token
         is_trending = self.active_topic == TopicCategory.TRENDING and not self.search_query
         base_query = self.search_query or (
@@ -759,15 +759,25 @@ class BlockTubeMainWindow(QMainWindow):
             if self.active_topic == TopicCategory.MUSIC
             else self.active_topic.query_keyword
         )
+        existing_ids = {v.video_id for v in self.feed_videos}
 
         def task():
-            if is_trending:
-                q = TRENDING_DIVERSE_QUERIES[(step - 1) % len(TRENDING_DIVERSE_QUERIES)]
-            else:
-                suffix = FEED_SUFFIXES[(step - 1) % len(FEED_SUFFIXES)]
-                q = f"{base_query} {suffix}"
-            items = YouTubeExtractor.fetch_search_videos(q, max_count=20)
-            self._signals.feed_loaded.emit(token, items, True)
+            collected: List[YouTubeVideoItem] = []
+            # 새 영상이 최소 1개 이상 확보될 때까지 최대 3회 자동 폴백 재시도 (Android MainViewModel 동일)
+            for _ in range(3):
+                self._feed_more_step += 1
+                step = self._feed_more_step
+                if is_trending:
+                    q = TRENDING_DIVERSE_QUERIES[(step - 1) % len(TRENDING_DIVERSE_QUERIES)]
+                else:
+                    suffix = FEED_SUFFIXES[(step - 1) % len(FEED_SUFFIXES)]
+                    q = f"{base_query} {suffix}"
+                items = YouTubeExtractor.fetch_search_videos(q, max_count=20)
+                unique = [v for v in items if v.video_id not in existing_ids]
+                if unique:
+                    collected = unique
+                    break
+            self._signals.feed_loaded.emit(token, collected, True)
 
         self._executor.submit(task)
 
@@ -848,6 +858,15 @@ class BlockTubeMainWindow(QMainWindow):
         self.feed_status_label.setVisible(False)
         self.load_more_btn.setVisible(self.library_mode == LibraryViewMode.NONE)
         self._render_feed_grid(self.feed_videos)
+        # 초기 영상이 화면을 다 채우지 못해 스크롤바가 짧으면 자동으로 1회 추가 로드
+        QTimer.singleShot(250, self._maybe_autofill_feed)
+
+    def _maybe_autofill_feed(self) -> None:
+        if self.library_mode != LibraryViewMode.NONE or self._is_loading_more_feed:
+            return
+        sb = self.feed_scroll.verticalScrollBar()
+        if self.feed_videos and sb.maximum() <= 160:
+            self.load_more_feed()
 
     def _compute_grid_metrics(self) -> tuple[int, int]:
         avail_w = max(640, self.feed_scroll.viewport().width() - 36)
@@ -917,9 +936,15 @@ class BlockTubeMainWindow(QMainWindow):
 
     def _on_feed_scrolled(self, value: int) -> None:
         sb = self.feed_scroll.verticalScrollBar()
-        if sb.maximum() > 0 and value >= sb.maximum() - 120:
+        if sb.maximum() > 0 and value >= sb.maximum() - 450:
             if self.library_mode == LibraryViewMode.NONE and self.feed_videos:
                 self.load_more_feed()
+
+    def _on_related_scrolled(self, value: int) -> None:
+        sb = self.related_scroll.verticalScrollBar()
+        if sb.maximum() > 0 and value >= sb.maximum() - 280:
+            if self.selected_video is not None and not self._is_loading_more_related:
+                self.load_more_related()
 
     @staticmethod
     def _clear_grid(grid: QGridLayout) -> None:
@@ -1066,8 +1091,9 @@ class BlockTubeMainWindow(QMainWindow):
             self.related_vbox.insertWidget(self.related_vbox.count() - 1, row)
 
     def load_more_related(self) -> None:
-        if not self.selected_video:
+        if not self.selected_video or self._is_loading_more_related:
             return
+        self._is_loading_more_related = True
         self._related_more_step += 1
         step = self._related_more_step
         token = self._video_token
@@ -1083,6 +1109,7 @@ class BlockTubeMainWindow(QMainWindow):
         self._executor.submit(task)
 
     def _on_more_related_loaded(self, token: int, items: List[YouTubeVideoItem]) -> None:
+        self._is_loading_more_related = False
         self.more_related_btn.setText("관련 영상 더 보기")
         self.more_related_btn.setEnabled(True)
         if token != self._video_token or not self.current_detail:
