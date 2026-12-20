@@ -6,3 +6,4 @@ dist/
 *.spec
 .DS_Store
 assets/BlockTube.iconset/
+.tunnel_logs/

@@ -102,6 +102,7 @@
     osdTimer: null,
     suggestTimer: null,
     activeSettingsTab: "playback",
+    autoTunnelEndpoint: "",
   };
 
   state.activeTopic = state.settings.defaultTopic || "TRENDING";
@@ -313,6 +314,20 @@
     return Array.isArray(data) ? data.slice(0, 6) : [];
   }
 
+  async function loadAutoTunnelEndpoint() {
+    try {
+      const res = await fetch(`./endpoint.json?t=${Date.now()}`, { cache: "no-store" });
+      if (!res.ok) return "";
+      const data = await res.json();
+      const ep = String(data?.endpoint || "").trim().replace(/\/+$/, "");
+      if (ep.startsWith("http")) {
+        state.autoTunnelEndpoint = ep;
+        return ep;
+      }
+    } catch {}
+    return "";
+  }
+
   async function apiFetchAdFreeBackendStream(videoId, audioOnly) {
     const customBase = (state.settings.customBackendUrl || "").trim().replace(/\/+$/, "");
     const isLocalOrigin =
@@ -320,12 +335,16 @@
       location.hostname === "127.0.0.1" ||
       /^192\.168\.|^10\.|^172\./.test(location.hostname);
 
-    const base = customBase || (isLocalOrigin ? "" : null);
-    if (base === null) return null;
+    if (!customBase && !isLocalOrigin && !state.autoTunnelEndpoint) {
+      await loadAutoTunnelEndpoint();
+    }
+
+    const base = customBase || (isLocalOrigin ? "" : state.autoTunnelEndpoint);
+    if (base === "" && !isLocalOrigin) return null;
 
     try {
       const ctrl = new AbortController();
-      const timer = setTimeout(() => ctrl.abort(), 8000);
+      const timer = setTimeout(() => ctrl.abort(), 10000);
       const res = await fetch(`${base}/api/stream?v=${encodeURIComponent(videoId)}&audio=${audioOnly ? 1 : 0}`, {
         signal: ctrl.signal,
       });
@@ -333,10 +352,12 @@
       if (!res.ok) return null;
       const d = await res.json();
       if (!d || d.error) return null;
+      const videoUrl = d.videoPath ? `${base}${d.videoPath}` : (d.videoUrl || null);
+      const audioUrl = d.audioPath ? `${base}${d.audioPath}` : (d.audioUrl || null);
       return {
-        muxedUrl: d.isMuxed ? d.videoUrl : (d.hlsUrl || d.videoUrl),
+        muxedUrl: videoUrl,
         hlsUrl: d.hlsUrl || null,
-        audioUrl: d.audioUrl || null,
+        audioUrl,
       };
     } catch {
       return null;
@@ -1328,6 +1349,7 @@
 
   applyTheme();
   buildTopicBar();
+  loadAutoTunnelEndpoint();
   loadTopicFeed(state.activeTopic);
   if (initialVid) {
     openVideo({
