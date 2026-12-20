@@ -257,6 +257,26 @@
     return null;
   }
 
+  function ytThumbUrl(videoId) {
+    return `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`;
+  }
+
+  function resolveAvatarUrl(rawUrl) {
+    if (!rawUrl) return "";
+    // proxy.piped.* 가 502를 반환하는 경우가 많아 원본 yt3.ggpht.com URL로 복원
+    try {
+      const u = new URL(rawUrl);
+      const hostParam = u.searchParams.get("host");
+      if (hostParam && hostParam.includes("ggpht.com")) {
+        return `https://${hostParam}${u.pathname}`;
+      }
+      if (u.hostname.includes("proxy.piped.")) return "";
+    } catch {
+      return "";
+    }
+    return rawUrl;
+  }
+
   function normalizePipedItem(item) {
     if (!item) return null;
     const rawUrl = item.url || "";
@@ -266,11 +286,11 @@
       videoId,
       title: item.title || "제목 없음",
       channelName: item.uploaderName || "YouTube",
-      channelAvatarUrl: item.uploaderAvatar || "",
+      channelAvatarUrl: resolveAvatarUrl(item.uploaderAvatar || ""),
       viewCountText: item.views >= 0 ? formatKoreanViews(item.views) : "",
       publishedTimeText: item.uploadedDate || "",
       durationText: formatDuration(item.duration),
-      thumbnailUrl: item.thumbnail || `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`,
+      thumbnailUrl: ytThumbUrl(videoId),
     };
   }
 
@@ -322,7 +342,7 @@
     return {
       title: data.title || "",
       channelName: data.uploader || "",
-      channelAvatarUrl: data.uploaderAvatar || "",
+      channelAvatarUrl: resolveAvatarUrl(data.uploaderAvatar || ""),
       viewCountText: formatKoreanViews(data.views),
       publishedTimeText: (data.uploadDate || "").slice(0, 10).replaceAll("-", "."),
       description: data.description || "",
@@ -408,13 +428,15 @@
     const card = document.createElement("article");
     card.className = "video-card";
     const meta = [video.viewCountText, video.publishedTimeText].filter(Boolean).join(" · ") || "YouTube";
-    const avatarHtml = video.channelAvatarUrl
-      ? `<img loading="lazy" src="${video.channelAvatarUrl}" alt="" onerror="this.remove()" />`
+    const safeThumb = video.videoId ? ytThumbUrl(video.videoId) : video.thumbnailUrl;
+    const safeAvatar = resolveAvatarUrl(video.channelAvatarUrl || "");
+    const avatarHtml = safeAvatar
+      ? `<img loading="lazy" src="${safeAvatar}" alt="" onerror="this.remove()" />`
       : "▶";
 
     card.innerHTML = `
       <div class="thumb-wrap">
-        <img loading="lazy" src="${video.thumbnailUrl}" alt="" />
+        <img loading="lazy" src="${safeThumb}" alt="" />
         ${video.durationText ? `<span class="duration-badge">${video.durationText}</span>` : ""}
       </div>
       <div class="card-body">
@@ -878,9 +900,10 @@
       const row = document.createElement("div");
       row.className = "related-row";
       const meta = [v.viewCountText, v.publishedTimeText].filter(Boolean).join(" · ");
+      const safeThumb = v.videoId ? ytThumbUrl(v.videoId) : v.thumbnailUrl;
       row.innerHTML = `
         <div class="thumb-wrap">
-          <img loading="lazy" src="${v.thumbnailUrl}" alt="" />
+          <img loading="lazy" src="${safeThumb}" alt="" />
           ${v.durationText ? `<span class="duration-badge">${v.durationText}</span>` : ""}
         </div>
         <div class="card-text-col">
